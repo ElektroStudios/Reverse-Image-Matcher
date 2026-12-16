@@ -241,12 +241,28 @@ Public NotInheritable Class ThemeTests
                        Assert.True(form.txtLog.Visible)
                        Assert.True(form.logSplitter.Visible)
                        Assert.InRange(form.picOriginal.Height, initialHeight - 2, initialHeight + 2)
+                       ' The available log capacity may already be exhausted at the
+                       ' initial height. First shrink the log to its supported minimum,
+                       ' then expand it. Both directions must change the preview size.
+                       form.ResizeActivityLog(DarkTheme.Scale(form, 92))
+                       Application.DoEvents()
+                       AssertLogRowHeight(form, 92)
+                       AssertPreviewFillsAvailableSpace(form)
+                       Dim reducedLogHeight As Integer = form.txtLog.Height
+                       Dim enlargedPreviewHeight As Integer = form.picOriginal.Height
+                       Assert.True(reducedLogHeight < initialLogHeight,
+                           $"Log did not shrink: initial={initialLogHeight}, reduced={reducedLogHeight}, client={form.ClientSize}.")
+                       Assert.True(enlargedPreviewHeight > initialHeight,
+                           $"Preview did not grow: initial={initialHeight}, enlarged={enlargedPreviewHeight}, client={form.ClientSize}.")
                        form.ResizeActivityLog(DarkTheme.Scale(form, 220))
                        Application.DoEvents()
                        Dim resizedLogHeight As Integer = form.txtLog.Height
                        AssertLogRowHeight(form, 220)
-                       Assert.True(resizedLogHeight > initialLogHeight)
-                       Assert.True(form.picOriginal.Height < initialHeight)
+                       AssertPreviewFillsAvailableSpace(form)
+                       Assert.True(resizedLogHeight > reducedLogHeight,
+                           $"Log did not grow: reduced={reducedLogHeight}, resized={resizedLogHeight}, client={form.ClientSize}.")
+                       Assert.True(form.picOriginal.Height < enlargedPreviewHeight,
+                           $"Preview did not shrink: enlarged={enlargedPreviewHeight}, resized={form.picOriginal.Height}, client={form.ClientSize}.")
                        form.btnToggleLog.PerformClick()
                        Application.DoEvents()
                        form.btnToggleLog.PerformClick()
@@ -254,9 +270,13 @@ Public NotInheritable Class ThemeTests
                        Assert.InRange(form.txtLog.Height, resizedLogHeight - 2, resizedLogHeight + 2)
                        form.ResizeActivityLog(DarkTheme.Scale(form, 10000))
                        Application.DoEvents()
-                       Assert.True(form.picOriginal.Height >= DarkTheme.Scale(form, 130))
-                       form.ResizeActivityLog(DarkTheme.Scale(form, 144))
+                       AssertLogRowHeight(form, 10000)
+                       AssertPreviewFillsAvailableSpace(form)
                        form.Size = form.MinimumSize
+                       Application.DoEvents()
+                       ' Request the default at the minimum viewport itself, because a
+                       ' resize request persists its clamped height at the current size.
+                       form.ResizeActivityLog(DarkTheme.Scale(form, 144))
                        Application.DoEvents()
                        AssertCompactLayout(form)
                        Assert.True(form.picOriginal.Height > 0)
