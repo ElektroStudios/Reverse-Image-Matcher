@@ -48,13 +48,10 @@ after_test:
       if (Test-Path -LiteralPath $modelFolder) { Remove-Item -LiteralPath $modelFolder -Recurse -Force }
       Copy-Item -LiteralPath .\Source\Download-ModelAndBuild.ps1 -Destination $output
       Copy-Item -LiteralPath .\LICENSE -Destination $output
-  - cmd: |
-      pushd "%APPVEYOR_BUILD_FOLDER%\artifacts\ReverseImageMatcher"
-      if errorlevel 1 exit /b %errorlevel%
-      7z a -tzip "%APPVEYOR_BUILD_FOLDER%\Reverse-Image-Matcher_Build_%APPVEYOR_BUILD_NUMBER%_win-x64.zip" ".\*"
-      set "archiveExitCode=%errorlevel%"
-      popd
-      exit /b %archiveExitCode%
+  # AppVeyor checks the exit code of each CMD line independently.
+  # The .\ prefix stores the contents without the parent directory in the ZIP.
+  - cmd: 7z a -tzip "%APPVEYOR_BUILD_FOLDER%\Reverse-Image-Matcher_Build_%APPVEYOR_BUILD_NUMBER%_win-x64.zip" ".\artifacts\ReverseImageMatcher\*"
+  - cmd: 7z t "%APPVEYOR_BUILD_FOLDER%\Reverse-Image-Matcher_Build_%APPVEYOR_BUILD_NUMBER%_win-x64.zip"
 
 artifacts:
   - path: Reverse-Image-Matcher_Build_*_win-x64.zip
