@@ -1,0 +1,24 @@
+<Project>
+  <!-- ONNX Runtime's .lib is a native linker import library, not a runtime dependency.
+       Remove it before the SDK constructs copy-local lists and the dependency manifest. -->
+  <Target Name="ExcludeOnnxRuntimeImportLibrary"
+          AfterTargets="ResolvePackageAssets"
+          Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="'%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'onnxruntime.lib'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'onnxruntime.lib'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Also cover publish paths that resolve package assets independently of build. -->
+  <Target Name="ExcludeOnnxRuntimeImportLibraryFromPublish"
+          AfterTargets="_ResolveCopyLocalAssetsForPublish"
+          Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <ItemGroup>
+      <_ResolvedCopyLocalPublishAssets Remove="@(_ResolvedCopyLocalPublishAssets)"
+                                      Condition="'%(_ResolvedCopyLocalPublishAssets.Filename)%(_ResolvedCopyLocalPublishAssets.Extension)' == 'onnxruntime.lib'" />
+    </ItemGroup>
+  </Target>
+</Project>
