@@ -87,7 +87,7 @@ jobs:
         shell: pwsh
         run: |
           $env:REVERSE_IMAGE_MATCHER_TEST_MODEL = (Resolve-Path .\Source\models\dinov2-small.onnx).Path
-          dotnet test $env:SOLUTION_PATH --configuration Release --no-build
+          dotnet test $env:SOLUTION_PATH --configuration Release --no-build --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: End SonarQube Cloud analysis

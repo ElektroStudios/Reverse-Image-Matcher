@@ -34,7 +34,7 @@ test_script:
       set "REVERSE_IMAGE_MATCHER_TEST_MODEL=%APPVEYOR_BUILD_FOLDER%\Source\models\dinov2-small.onnx"
       dotnet test Source\ReverseImageMatcher.Tests\ReverseImageMatcher.Tests.vbproj -c %configuration% --no-build --logger trx
       if errorlevel 1 exit /b %errorlevel%
-      dotnet test Source\ReverseImageMatcher.WinForms.Tests\ReverseImageMatcher.WinForms.Tests.vbproj -c %configuration% --no-build --logger trx
+      dotnet test Source\ReverseImageMatcher.WinForms.Tests\ReverseImageMatcher.WinForms.Tests.vbproj -c %configuration% --no-build --logger trx --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none
       if errorlevel 1 exit /b %errorlevel%
 
 # Package the executable and its dependencies, not all project/test bin folders.

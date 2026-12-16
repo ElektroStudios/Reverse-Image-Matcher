@@ -3,11 +3,13 @@ Option Explicit On
 Option Infer Off
 
 Imports System.ComponentModel
+Imports System.Diagnostics
 Imports System.Drawing
 Imports System.IO
 Imports System.Drawing.Imaging
 Imports System.Runtime.ExceptionServices
 Imports System.Threading
+Imports System.Threading.Tasks
 Imports System.Windows.Forms
 Imports ReverseImageMatcher.Core.Files
 Imports ReverseImageMatcher.Core.Storage
@@ -187,7 +189,7 @@ Public NotInheritable Class ThemeTests
                        Assert.Equal(ButtonGlyph.Folder, form.btnOriginals.Glyph)
                        Assert.Equal(form.btnOriginals.Glyph, form.btnGenerated.Glyph)
                        Assert.Equal(form.btnOriginals.Glyph, form.btnModel.Glyph)
-                       Assert.True(form.picOriginal.Height >= CInt(form.ClientSize.Height * 0.3), "Preview must receive the remaining vertical space with the larger initial log.")
+                       AssertPreviewFillsAvailableSpace(form)
                        Dim initialHeight As Integer = form.picOriginal.Height
                        Dim initialLogHeight As Integer = form.txtLog.Height
                        Assert.True(initialLogHeight >= DarkTheme.Scale(form, 100), "Initial log must show several lines.")
@@ -374,16 +376,11 @@ Public NotInheritable Class ThemeTests
                 End Using
                 bitmap.Save(record.Target, ImageFormat.Png)
             End Using
-            RunSta(Sub()
+            RunStaAsync(Async Function() As Task
                        Using owner As New Form()
                            owner.Show()
                            Using dialog As New UndoRenameDialog(owner, record)
-                               Dim work As System.Threading.Tasks.Task = dialog.LoadPreviewsAsync(CancellationToken.None)
-                               While Not work.IsCompleted
-                                   Application.DoEvents()
-                                   Thread.Sleep(10)
-                               End While
-                               work.GetAwaiter().GetResult()
+                               Await dialog.LoadPreviewsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(True)
                                Assert.Equal(Color.CornflowerBlue.ToArgb(), DirectCast(dialog.OriginalPreview.BackgroundImage, Bitmap).GetPixel(0, 0).ToArgb())
                                Assert.Equal(Color.OrangeRed.ToArgb(), DirectCast(dialog.GeneratedPreview.BackgroundImage, Bitmap).GetPixel(0, 0).ToArgb())
                                Assert.Same(dialog.CancelButton, dialog.AcceptButton)
@@ -394,18 +391,13 @@ Public NotInheritable Class ThemeTests
                                File.Delete(record.Original)
                            End Using
                            Using dialog As New UndoRenameDialog(owner, record)
-                               Dim work As System.Threading.Tasks.Task = dialog.LoadPreviewsAsync(CancellationToken.None)
-                               While Not work.IsCompleted
-                                   Application.DoEvents()
-                                   Thread.Sleep(10)
-                               End While
-                               work.GetAwaiter().GetResult()
+                               Await dialog.LoadPreviewsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(True)
                                Assert.Null(dialog.OriginalPreview.BackgroundImage)
                                Assert.NotNull(dialog.GeneratedPreview.BackgroundImage)
                                Assert.True(File.Exists(record.Target))
                            End Using
                        End Using
-                   End Sub)
+                   End Function)
         Finally
             Directory.Delete(root, True)
         End Try
@@ -490,7 +482,7 @@ Public NotInheritable Class ThemeTests
                     store.SetStatus(id, "completed")
                 End Using
             End If
-            RunSta(Sub()
+            RunStaAsync(Async Function() As Task
                        Using form As New Global.ReverseImageMatcher.WinForms.MainForm(dataFolder)
                            form.Show()
                            form.txtOriginals.Text = originals
@@ -499,14 +491,10 @@ Public NotInheritable Class ThemeTests
                            form.chkOriginalSubfolders.Checked = True
                            form.chkGeneratedSubfolders.Checked = alreadyAccepted
                            form.btnStart.PerformClick()
-                           Dim deadline As Date = Date.UtcNow.AddSeconds(10)
-                           While form.IsProcessing AndAlso Date.UtcNow < deadline
-                               Application.DoEvents()
-                               Thread.Sleep(10)
-                           End While
+                           Await WaitForIdleAsync(form, 10).ConfigureAwait(True)
                            Assert.True(form.btnStart.Enabled)
                            Assert.False(form.btnCancel.Enabled)
-                           Assert.True(form.btnOriginals.Enabled)
+                           Assert.True(form.btnOriginals.Enabled, DescribeReviewState(form))
                            Assert.True(form.btnGenerated.Enabled)
                            Assert.True(form.btnModel.Enabled)
                            Assert.True(form.chkOriginalSubfolders.Enabled)
@@ -520,7 +508,7 @@ Public NotInheritable Class ThemeTests
                            Assert.False(form.btnUndo.Enabled)
                            form.Close()
                        End Using
-                   End Sub)
+                   End Function)
         Finally
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
             Directory.Delete(root, True)
@@ -550,7 +538,7 @@ Public NotInheritable Class ThemeTests
                 bitmap.Save(Path.Combine(nestedOriginal, "excluded.png"), ImageFormat.Png)
                 bitmap.Save(query, ImageFormat.Png)
             End Using
-            RunSta(Sub()
+            RunStaAsync(Async Function() As Task
                        Using form As New Global.ReverseImageMatcher.WinForms.MainForm(Path.Combine(root, "data"))
                            form.Show()
                            form.txtOriginals.Text = originals
@@ -560,17 +548,17 @@ Public NotInheritable Class ThemeTests
                            form.chkOriginalSubfolders.Checked = False
                            form.chkGeneratedSubfolders.Checked = True
                            form.btnStart.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.True(form.btnAccept.Enabled)
                            Assert.True(form.btnCancel.Enabled)
                            Assert.False(form.chkOriginalSubfolders.Enabled)
                            Assert.False(form.chkGeneratedSubfolders.Enabled)
                            Assert.Contains("Suggested original 1 of 1", form.lblMatch.Text)
                            form.btnAccept.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("Review complete. Accepted: 1; skipped: 0.", form.lblStatus.Text)
                            Assert.False(form.btnCancel.Enabled)
-                           Assert.True(form.btnOriginals.Enabled)
+                           Assert.True(form.btnOriginals.Enabled, DescribeReviewState(form))
                            Assert.True(form.chkGeneratedSubfolders.Enabled)
                            Assert.True(form.btnUndo.Enabled)
                            Assert.False(form.btnAccept.Enabled)
@@ -580,13 +568,13 @@ Public NotInheritable Class ThemeTests
                            ' No model is necessary when all files are already accepted.
                            form.txtModel.Text = Path.Combine(root, "not-installed.onnx")
                            form.btnStart.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("No pending unidentified images", form.lblStatus.Text)
                            Assert.False(form.btnCancel.Enabled)
                            Assert.True(form.btnUndo.Enabled)
                            form.Close()
                        End Using
-                   End Sub, 180)
+                   End Function, 180)
         Finally
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
             Directory.Delete(root, True)
@@ -615,7 +603,7 @@ Public NotInheritable Class ThemeTests
                 bitmap.Save(numbered, ImageFormat.Png)
             End Using
             Dim hashBefore As String = RenameService.Hash(numbered)
-            RunSta(Sub()
+            RunStaAsync(Async Function() As Task
                        Using form As New Global.ReverseImageMatcher.WinForms.MainForm(dataFolder)
                            form.Show()
                            form.txtOriginals.Text = originals
@@ -623,17 +611,17 @@ Public NotInheritable Class ThemeTests
                            form.txtModel.Text = model
                            form.chkGpu.Checked = False
                            form.btnStart.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("Already named (unchanged): 1", form.lblStatus.Text)
                            Assert.False(form.btnAccept.Enabled)
                            Assert.False(form.btnCancel.Enabled)
                            Assert.False(form.btnUndo.Enabled)
-                           Assert.True(form.btnOriginals.Enabled)
+                           Assert.True(form.btnOriginals.Enabled, DescribeReviewState(form))
                            Assert.Equal(hashBefore, RenameService.Hash(numbered))
                            Assert.Single(Directory.GetFiles(generated))
                            form.Close()
                        End Using
-                   End Sub, 180)
+                   End Function, 180)
             Using store As New FeatureStore(Path.Combine(dataFolder, "index.sqlite3"))
                 Assert.Empty(store.ReadRenames("completed"))
                 Assert.Empty(store.ReadRenames("verified"))
@@ -666,7 +654,7 @@ Public NotInheritable Class ThemeTests
                     bitmap.Save(Path.Combine(generated, "query-b.png"), ImageFormat.Png)
                 End Using
             End Using
-            RunSta(Sub()
+            RunStaAsync(Async Function() As Task
                        Using form As New Global.ReverseImageMatcher.WinForms.MainForm(Path.Combine(root, "data"))
                            form.Show()
                            form.txtOriginals.Text = originals
@@ -675,7 +663,7 @@ Public NotInheritable Class ThemeTests
                            form.chkGpu.Checked = False
                            form.numTopK.Value = 999
                            form.btnStart.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("Suggested original 1 of 2", form.lblMatch.Text)
                            form.ActiveControl = form.btnReject
                            Assert.True(form.btnReject.Focused)
@@ -686,32 +674,32 @@ Public NotInheritable Class ThemeTests
                            form.btnStart.PerformClick() ' A scan request during review work must be ignored.
                            ' No second click can advance the rank while the first operation is busy.
                            form.btnReject.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("Suggested original 2 of 2", form.lblMatch.Text)
                            Assert.True(form.btnReject.Focused)
                            form.btnSkip.PerformClick()
                            Assert.True(form.btnStart.Enabled)
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("query-b.png", form.lblGenerated.Text)
                            Assert.Contains("Suggested original 1 of 2", form.lblMatch.Text)
                            form.btnReject.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("Suggested original 2 of 2", form.lblMatch.Text)
                            form.btnPreviousImage.PerformClick()
                            Assert.True(form.btnStart.Enabled)
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("query-a.png", form.lblGenerated.Text)
                            Assert.Contains("Suggested original 1 of 2", form.lblMatch.Text)
                            form.btnSkip.PerformClick()
                            Assert.True(form.btnStart.Enabled)
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("query-b.png", form.lblGenerated.Text)
                            Assert.Contains("Suggested original 1 of 2", form.lblMatch.Text)
                            Assert.Equal(DarkTheme.Red, form.btnCancel.AccentColor)
                            form.btnCancel.PerformClick()
                            form.Close()
                        End Using
-                   End Sub, 180)
+                   End Function, 180)
         Finally
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
             Directory.Delete(root, True)
@@ -740,7 +728,7 @@ Public NotInheritable Class ThemeTests
                 bitmap.Save(other, ImageFormat.Png)
             End Using
             Dim hashBefore As String = RenameService.Hash(numbered)
-            RunSta(Sub()
+            RunStaAsync(Async Function() As Task
                        Using form As New Global.ReverseImageMatcher.WinForms.MainForm(Path.Combine(root, "data"))
                            form.Show()
                            form.txtOriginals.Text = originals
@@ -749,29 +737,29 @@ Public NotInheritable Class ThemeTests
                            form.chkGpu.Checked = False
                            form.chkSkipAlreadyNamed.Checked = False
                            form.btnStart.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.False(form.chkSkipAlreadyNamed.Enabled)
                            Assert.Contains("source-2.png", form.lblGenerated.Text)
                            Assert.Equal("Accept (keep filename)", form.btnAccept.Text)
                            form.btnAccept.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("z.png", form.lblGenerated.Text)
                            Assert.True(form.btnUndo.Enabled)
-                           ConfirmUndo(form)
+                           Await ConfirmUndoAsync(form).ConfigureAwait(True)
                            Assert.Contains("source-2.png", form.lblGenerated.Text)
                            Assert.Contains("Suggested original 1 of 1", form.lblMatch.Text)
                            Assert.Equal(hashBefore, RenameService.Hash(numbered))
                            form.btnAccept.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            form.btnSkip.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.False(form.btnCancel.Enabled)
                            Assert.True(form.btnUndo.Enabled)
-                           ConfirmUndo(form)
+                           Await ConfirmUndoAsync(form).ConfigureAwait(True)
                            Assert.False(form.btnUndo.Enabled)
                            form.chkSkipAlreadyNamed.Checked = True
                            form.btnStart.PerformClick()
-                           WaitForIdle(form)
+                           Await WaitForIdleAsync(form).ConfigureAwait(True)
                            Assert.Contains("source-2.png", form.lblGenerated.Text)
                            Assert.Equal("Accept (keep filename)", form.btnAccept.Text)
                            Assert.Equal(hashBefore, RenameService.Hash(numbered))
@@ -779,19 +767,24 @@ Public NotInheritable Class ThemeTests
                            form.btnCancel.PerformClick()
                            form.Close()
                        End Using
-                   End Sub, 240)
+                   End Function, 240)
         Finally
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
             Directory.Delete(root, True)
         End Try
     End Sub
 
-    Private Shared Sub ConfirmUndo(form As Global.ReverseImageMatcher.WinForms.MainForm)
+    Private Shared Async Function ConfirmUndoAsync(form As Global.ReverseImageMatcher.WinForms.MainForm) As Task
+        Assert.True(form.btnUndo.Enabled, DescribeReviewState(form))
+        Dim confirmed As Boolean = False
         Using timer As New System.Windows.Forms.Timer With {.Interval = 30}
             AddHandler timer.Tick, Sub(sender As Object, e As EventArgs)
-                                       For Each window As Form In Application.OpenForms
-                                           If TypeOf window Is UndoRenameDialog Then
+                                       For Each window As Form In Application.OpenForms.Cast(Of Form)().ToArray()
+                                           ' Only confirm a visible modal on this STA, never a dialog from another test.
+                                           If window.IsHandleCreated AndAlso Not window.InvokeRequired AndAlso
+                                               window.Visible AndAlso window.Modal AndAlso TypeOf window Is UndoRenameDialog Then
                                                timer.Stop()
+                                               confirmed = True
                                                window.DialogResult = DialogResult.Yes
                                                Exit For
                                            End If
@@ -799,18 +792,46 @@ Public NotInheritable Class ThemeTests
                                    End Sub
             timer.Start()
             form.btnUndo.PerformClick()
-            WaitForIdle(form)
+            Await WaitForIdleAsync(form).ConfigureAwait(True)
         End Using
-    End Sub
+        Assert.True(confirmed, "The expected Undo confirmation was not displayed. " & DescribeReviewState(form))
+    End Function
 
-    Private Shared Sub WaitForIdle(form As Global.ReverseImageMatcher.WinForms.MainForm)
-        Dim deadline As Date = Date.UtcNow.AddSeconds(60)
-        While form.IsProcessing AndAlso Date.UtcNow < deadline
-            Application.DoEvents()
-            Thread.Sleep(10)
+    Private Shared Async Function WaitForIdleAsync(form As Global.ReverseImageMatcher.WinForms.MainForm, Optional timeoutSeconds As Integer = 60) As Task
+        Dim elapsed As Stopwatch = Stopwatch.StartNew()
+        Dim uiThread As Integer = Environment.CurrentManagedThreadId
+        Assert.IsType(Of WindowsFormsSynchronizationContext)(SynchronizationContext.Current)
+        While form.IsProcessing AndAlso elapsed.Elapsed < TimeSpan.FromSeconds(timeoutSeconds)
+            ' Let the real WinForms message loop dispatch async continuations and timers.
+            Await Task.Delay(10).ConfigureAwait(True)
+            Assert.Equal(uiThread, Environment.CurrentManagedThreadId)
         End While
-        Assert.False(form.IsProcessing, "The scan did not return to an idle review state.")
-        Assert.True(form.btnStart.Enabled)
+        Assert.False(form.IsProcessing, "The scan did not return to an idle review state. " & DescribeReviewState(form))
+        Assert.True(form.btnStart.Enabled, DescribeReviewState(form))
+        Assert.DoesNotContain("Error — see activity log.", form.lblStatus.Text)
+    End Function
+
+    Private Shared Function DescribeReviewState(form As Global.ReverseImageMatcher.WinForms.MainForm) As String
+        Return $"Status: {form.lblStatus.Text}; Match: {form.lblMatch.Text}; Processing: {form.IsProcessing}; " &
+            $"Form enabled: {form.Enabled}; Browse enabled: {form.btnOriginals.Enabled}; " &
+            $"Scan enabled: {form.btnStart.Enabled}; Stop enabled: {form.btnCancel.Enabled}; Undo enabled: {form.btnUndo.Enabled}"
+    End Function
+
+    Private Shared Sub AssertPreviewFillsAvailableSpace(form As Global.ReverseImageMatcher.WinForms.MainForm)
+        Dim imageTable As TableLayoutPanel = DirectCast(form.picOriginal.Parent, TableLayoutPanel)
+        Dim root As TableLayoutPanel = DirectCast(imageTable.Parent, TableLayoutPanel)
+        Dim rootRows As Integer() = root.GetRowHeights()
+        Dim imageRow As Integer = root.GetRow(imageTable)
+        Dim available As Integer = root.ClientSize.Height - root.Padding.Vertical - imageTable.Margin.Vertical
+        For index As Integer = 0 To rootRows.Length - 1
+            If index <> imageRow Then available -= rootRows(index)
+        Next
+        Assert.InRange(imageTable.Height, available - 2, available + 2)
+        Dim imageRows As Integer() = imageTable.GetRowHeights()
+        Dim expected As Integer = imageTable.ClientSize.Height - imageTable.Padding.Vertical - imageRows(0) - form.picOriginal.Margin.Vertical
+        Assert.InRange(form.picOriginal.Height, expected - 2, expected + 2)
+        Assert.True(form.picOriginal.Height >= DarkTheme.Scale(form, 130),
+            $"Preview height {form.picOriginal.Height} is below its minimum; client height {form.ClientSize.Height}, allocated image row {rootRows(imageRow)}.")
     End Sub
 
     Private Shared Sub AssertCompactLayout(form As Global.ReverseImageMatcher.WinForms.MainForm)
@@ -843,22 +864,104 @@ Public NotInheritable Class ThemeTests
         Assert.Equal(DesignerSerializationVisibility.Visible, attribute.Visibility)
     End Sub
 
-    Private Shared Sub RunSta(action As Action, Optional timeoutSeconds As Integer = 30)
+    ''' <summary>Ensures a nested message pump and an asynchronous continuation retain the STA context.</summary>
+    <Fact>
+    Public Sub StaHarnessKeepsContinuationsOnUiThread()
+        RunStaAsync(Async Function() As Task
+                        Dim uiThread As Integer = Environment.CurrentManagedThreadId
+                        Assert.True(Application.MessageLoop)
+                        Assert.IsType(Of WindowsFormsSynchronizationContext)(SynchronizationContext.Current)
+                        Application.DoEvents()
+                        Assert.IsType(Of WindowsFormsSynchronizationContext)(SynchronizationContext.Current)
+                        Await Task.Delay(10).ConfigureAwait(True)
+                        Assert.Equal(uiThread, Environment.CurrentManagedThreadId)
+                        Assert.IsType(Of WindowsFormsSynchronizationContext)(SynchronizationContext.Current)
+                    End Function)
+    End Sub
+
+    Private Shared Sub RunSta(action As Action, Optional timeoutSeconds As Integer = 150)
+        RunStaAsync(Function() As Task
+                        action()
+                        Return Task.CompletedTask
+                    End Function, timeoutSeconds)
+    End Sub
+
+    Private Shared Sub RunStaAsync(action As Func(Of Task), Optional timeoutSeconds As Integer = 150)
         Dim failure As ExceptionDispatchInfo = Nothing
+        Dim completed As Boolean = False
         Dim worker As New Thread(Sub()
                                      Try
-                                         action()
+                                         ' DoEvents without an outer loop can uninstall the WinForms synchronization context.
+                                         ' A real message loop keeps continuations on the STA for the entire test.
+                                         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException, True)
+                                         Using context As New ApplicationContext(),
+                                               starter As New System.Windows.Forms.Timer With {.Interval = 1},
+                                               watchdog As New System.Windows.Forms.Timer With {.Interval = 100}
+                                             Dim unexpectedDialog As String = Nothing
+                                             Dim trackedModal As Form = Nothing
+                                             Dim modalAge As Stopwatch = Stopwatch.StartNew()
+                                             AddHandler watchdog.Tick, Sub(sender As Object, e As EventArgs)
+                                                                           Dim currentModal As Form = Nothing
+                                                                           For Each window As Form In Application.OpenForms.Cast(Of Form)().ToArray()
+                                                                               If Not window.IsHandleCreated OrElse window.InvokeRequired OrElse
+                                                                                   Not window.Visible OrElse Not window.Modal Then Continue For
+                                                                               currentModal = window
+                                                                               If Not Object.ReferenceEquals(trackedModal, window) Then
+                                                                                   trackedModal = window
+                                                                                   modalAge.Restart()
+                                                                               End If
+                                                                               ' The only expected modal in this suite is the explicitly confirmed Undo dialog.
+                                                                               If TypeOf window Is UndoRenameDialog AndAlso modalAge.Elapsed < TimeSpan.FromSeconds(10) Then Continue For
+                                                                               If unexpectedDialog Is Nothing Then unexpectedDialog = "Unexpected or stalled modal dialog: " & DescribeDialog(window)
+                                                                               window.DialogResult = DialogResult.Cancel
+                                                                           Next
+                                                                           If currentModal Is Nothing Then trackedModal = Nothing
+                                                                       End Sub
+                                             AddHandler starter.Tick, Async Sub(sender As Object, e As EventArgs)
+                                                                          starter.Stop()
+                                                                          Try
+                                                                              Await action().ConfigureAwait(True)
+                                                                              Assert.True(unexpectedDialog Is Nothing, unexpectedDialog)
+                                                                          Catch ex As Exception
+                                                                              If unexpectedDialog IsNot Nothing Then
+                                                                                  failure = ExceptionDispatchInfo.Capture(New InvalidOperationException(unexpectedDialog, ex))
+                                                                              Else
+                                                                                  failure = ExceptionDispatchInfo.Capture(ex)
+                                                                              End If
+                                                                          Finally
+                                                                              completed = True
+                                                                              watchdog.Stop()
+                                                                              context.ExitThread()
+                                                                          End Try
+                                                                      End Sub
+                                             watchdog.Start()
+                                             starter.Start()
+                                             Application.Run(context)
+                                         End Using
                                      Catch ex As Exception
                                          failure = ExceptionDispatchInfo.Capture(ex)
                                      End Try
-                                 End Sub) With {
-            .IsBackground = True
-                                 }
+                                 End Sub) With {.IsBackground = True}
         worker.SetApartmentState(ApartmentState.STA)
         worker.Start()
         Assert.True(worker.Join(TimeSpan.FromSeconds(timeoutSeconds)), "The STA UI regression test timed out.")
         If failure IsNot Nothing Then failure.Throw()
+        Assert.True(completed, "The STA message loop exited before the regression test completed.")
     End Sub
+
+    Private Shared Function DescribeDialog(window As Form) As String
+        Dim messages As New List(Of String) From {window.Text}
+        Dim pending As New Queue(Of Control)()
+        pending.Enqueue(window)
+        While pending.Count > 0
+            Dim current As Control = pending.Dequeue()
+            If TypeOf current Is Label AndAlso Not String.IsNullOrWhiteSpace(current.Text) Then messages.Add(current.Text)
+            For Each child As Control In current.Controls
+                pending.Enqueue(child)
+            Next
+        End While
+        Return String.Join(" | ", messages)
+    End Function
 
     Private NotInheritable Class PaintProbeButton
         Inherits DarkButton
