@@ -161,6 +161,8 @@ To download or verify only the model:
 5. Use **Accept** to confirm the suggested original, **Reject (next original)** to see another candidate, or **Skip unidentified image** to leave the file unchanged. Use the previous-image controls to navigate backwards. A new unidentified image always starts at its highest-ranked candidate.
 6. Use **Undo last acceptance** to withdraw a confirmation or restore a filename from the current session. Double-click either preview to open the corresponding full-resolution file in your default viewer.
 
+You can also drag and drop a single folder from File Explorer onto either image folder path field, or a single `.onnx` file onto the model path field. Multiple items and incompatible paths are rejected. Drag and drop is only available while the configuration is unlocked.
+
 For example, confirming `landscape.png` as the original of `edited.jpg` may rename the latter to `landscape-1.jpg`. A subsequent related image can receive `landscape-2.jpg`. A file already bearing a valid matching numbered name is not renamed again just to increment the suffix.
 
 ### Local data and privacy

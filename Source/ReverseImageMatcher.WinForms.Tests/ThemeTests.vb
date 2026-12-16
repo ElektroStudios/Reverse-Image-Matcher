@@ -512,6 +512,96 @@ Public NotInheritable Class ThemeTests
         End Try
     End Sub
 
+    ''' <summary>Checks that path fields accept only a single compatible existing item and preserve their text on rejected drops.</summary>
+    <Fact>
+    Public Sub PathFieldsValidateSingleItemDragAndDrop()
+        Dim root As String = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName
+        Try
+            Dim originals As String = Directory.CreateDirectory(Path.Combine(root, "originals")).FullName
+            Dim generated As String = Directory.CreateDirectory(Path.Combine(root, "unidentified")).FullName
+            Dim modelDirectory As String = Directory.CreateDirectory(Path.Combine(root, "folder.onnx")).FullName
+            Dim model As String = Path.Combine(root, "model.ONNX")
+            Dim otherFile As String = Path.Combine(root, "other.txt")
+            Dim missingFolder As String = Path.Combine(root, "missing")
+            Dim missingModel As String = Path.Combine(root, "missing.onnx")
+            File.WriteAllText(model, "extension-only fixture")
+            File.WriteAllText(otherFile, "not a model")
+            RunSta(Sub()
+                       Using form As New Global.ReverseImageMatcher.WinForms.MainForm(Path.Combine(root, "data"))
+                           For Each field As TextBox In New TextBox() {form.txtOriginals, form.txtGenerated, form.txtModel}
+                               Assert.True(field.AllowDrop)
+                           Next
+                           For Each field As TextBox In New TextBox() {form.txtOriginals, form.txtGenerated}
+                               AssertPathDrop(form, field, New String() {originals}, originals)
+                               AssertPathDrop(form, field, New String() {generated}, generated)
+                               AssertPathDrop(form, field, New String() {originals, generated}, Nothing)
+                               AssertPathDrop(form, field, New String() {originals, model}, Nothing)
+                               AssertPathDrop(form, field, New String() {model}, Nothing)
+                               AssertPathDrop(form, field, New String() {missingFolder}, Nothing)
+                           Next
+                           AssertPathDrop(form, form.txtModel, New String() {model}, model)
+                           AssertPathDrop(form, form.txtModel, New String() {model, otherFile}, Nothing)
+                           AssertPathDrop(form, form.txtModel, New String() {model, model}, Nothing)
+                           AssertPathDrop(form, form.txtModel, New String() {otherFile}, Nothing)
+                           AssertPathDrop(form, form.txtModel, New String() {modelDirectory}, Nothing)
+                           AssertPathDrop(form, form.txtModel, New String() {missingModel}, Nothing)
+                           AssertPathDrop(form, form.txtModel, Array.Empty(Of String)(), Nothing)
+                           For Each field As TextBox In New TextBox() {form.txtOriginals, form.txtGenerated, form.txtModel}
+                               Dim validPath As String = If(field Is form.txtModel, model, originals)
+                               Dim before As String = field.Text
+                               Dim textData As New DataObject(DataFormats.UnicodeText, validPath)
+                               Dim textDrag As New DragEventArgs(textData, 0, 0, 0, DragDropEffects.Copy, DragDropEffects.Copy)
+                               form.PathField_DragEnterOrOver(field, textDrag)
+                               Assert.Equal(DragDropEffects.None, textDrag.Effect)
+                               form.PathField_DragDrop(field, textDrag)
+                               Assert.Equal(DragDropEffects.None, textDrag.Effect)
+                               Assert.Equal(before, field.Text)
+
+                               Dim fileData As New DataObject(DataFormats.FileDrop, New String() {validPath})
+                               Dim moveDrag As New DragEventArgs(fileData, 0, 0, 0, DragDropEffects.Move, DragDropEffects.Move)
+                               form.PathField_DragEnterOrOver(field, moveDrag)
+                               Assert.Equal(DragDropEffects.None, moveDrag.Effect)
+                               form.PathField_DragDrop(field, moveDrag)
+                               Assert.Equal(DragDropEffects.None, moveDrag.Effect)
+                               Assert.Equal(before, field.Text)
+
+                               ' A valid drag may become invalid if configuration is locked before the drop.
+                               Dim copyDrag As New DragEventArgs(fileData, 0, 0, 0, DragDropEffects.Copy, DragDropEffects.None)
+                               form.PathField_DragEnterOrOver(field, copyDrag)
+                               Assert.Equal(DragDropEffects.Copy, copyDrag.Effect)
+                               field.[ReadOnly] = True
+                               form.PathField_DragDrop(field, copyDrag)
+                               Assert.Equal(DragDropEffects.None, copyDrag.Effect)
+                               Assert.Equal(before, field.Text)
+                               AssertPathDrop(form, field, New String() {validPath}, Nothing)
+                               field.[ReadOnly] = False
+                               AssertPathDrop(form, field, New String() {validPath}, validPath)
+                           Next
+                       End Using
+                   End Sub)
+        Finally
+            Directory.Delete(root, True)
+        End Try
+    End Sub
+
+    ''' <summary>Checks the drag feedback and resulting text for a file-drop payload.</summary>
+    ''' <param name="form">The review window.</param>
+    ''' <param name="field">The destination path editor.</param>
+    ''' <param name="paths">The paths supplied by the drag operation.</param>
+    ''' <param name="expectedPath">The accepted path, or Nothing for a rejected drop.</param>
+    Private Shared Sub AssertPathDrop(form As Global.ReverseImageMatcher.WinForms.MainForm, field As TextBox, paths As String(), expectedPath As String)
+        Dim before As String = field.Text
+        Dim data As New DataObject(DataFormats.FileDrop, paths)
+        Dim e As New DragEventArgs(data, 0, 0, 0, DragDropEffects.Copy Or DragDropEffects.Move, DragDropEffects.None)
+        Dim expectedEffect As DragDropEffects = If(expectedPath Is Nothing, DragDropEffects.None, DragDropEffects.Copy)
+        form.PathField_DragEnterOrOver(field, e)
+        Assert.Equal(expectedEffect, e.Effect)
+        Assert.Equal(before, field.Text)
+        form.PathField_DragDrop(field, e)
+        Assert.Equal(expectedEffect, e.Effect)
+        Assert.Equal(If(expectedPath, before), field.Text)
+    End Sub
+
     ''' <summary>Verifies that a scan with no in-scope unidentified files returns to the idle state without loading ONNX.</summary>
     <Theory>
     <InlineData(False)>

@@ -93,6 +93,8 @@ Partial Public Class MainForm
     End Sub
 
     ' Allows isolated UI tests without touching the user's database.
+    ''' <summary>Initializes the review window using an isolated application data folder.</summary>
+    ''' <param name="localDataFolder">The folder for persistent application data.</param>
     Friend Sub New(localDataFolder As String)
         Me.dataFolder = localDataFolder
         Me.InitializeComponent()
@@ -107,6 +109,9 @@ Partial Public Class MainForm
         Me.txtOriginals.Text = "C:\Windows\Web\Wallpaper\Windows\Fantasy (Girls)"
         Me.txtGenerated.Text = "C:\Users\Administrador\Downloads\Wallpapers\walls"
         Me.txtModel.Text = Path.Combine(AppContext.BaseDirectory, "models", "dinov2-small.onnx")
+        Me.txtOriginals.AllowDrop = True
+        Me.txtGenerated.AllowDrop = True
+        Me.txtModel.AllowDrop = True
         Me.UpdateControls()
         Me.ActiveControl = Me.txtOriginals
     End Sub
@@ -114,6 +119,49 @@ Partial Public Class MainForm
     Protected Overrides Sub OnHandleCreated(e As EventArgs)
         MyBase.OnHandleCreated(e)
         DarkTheme.ApplyTitleBar(Me.Handle)
+    End Sub
+
+    ''' <summary>Gets the single existing path accepted by the specified configuration field.</summary>
+    ''' <param name="field">The destination path editor.</param>
+    ''' <param name="e">The drag operation data and allowed effects.</param>
+    ''' <returns>The accepted path, or Nothing when the drop is not allowed.</returns>
+    Private Function GetDroppedPath(field As TextBox, e As DragEventArgs) As String
+        If Me.busy OrElse Me.resetInProgress OrElse Me.engine IsNot Nothing OrElse
+            field.[ReadOnly] OrElse Not field.Enabled OrElse
+            (e.AllowedEffect And DragDropEffects.Copy) <> DragDropEffects.Copy OrElse
+            e.Data Is Nothing OrElse Not e.Data.GetDataPresent(DataFormats.FileDrop, False) Then Return Nothing
+
+        Dim paths As String() = TryCast(e.Data.GetData(DataFormats.FileDrop, False), String())
+        If paths Is Nothing OrElse paths.Length <> 1 OrElse String.IsNullOrWhiteSpace(paths(0)) Then Return Nothing
+
+        Dim droppedPath As String = paths(0)
+        If field Is Me.txtModel Then
+            If String.Equals(Path.GetExtension(droppedPath), ".onnx", StringComparison.OrdinalIgnoreCase) AndAlso File.Exists(droppedPath) Then Return droppedPath
+        ElseIf (field Is Me.txtOriginals OrElse field Is Me.txtGenerated) AndAlso Directory.Exists(droppedPath) Then
+            Return droppedPath
+        End If
+        Return Nothing
+    End Function
+
+    ''' <summary>Advertises a copy effect only for a valid single path without changing the editor.</summary>
+    ''' <param name="sender">The destination path editor.</param>
+    ''' <param name="e">The current drag operation.</param>
+    Friend Sub PathField_DragEnterOrOver(sender As Object, e As DragEventArgs) Handles txtOriginals.DragEnter, txtGenerated.DragEnter, txtModel.DragEnter,
+                                                                                     txtOriginals.DragOver, txtGenerated.DragOver, txtModel.DragOver
+        Dim field As TextBox = DirectCast(sender, TextBox)
+        e.Effect = If(Me.GetDroppedPath(field, e) IsNot Nothing, DragDropEffects.Copy, DragDropEffects.None)
+    End Sub
+
+    ''' <summary>Revalidates the drop and replaces the path editor text only on success.</summary>
+    ''' <param name="sender">The destination path editor.</param>
+    ''' <param name="e">The completed drag operation.</param>
+    Friend Sub PathField_DragDrop(sender As Object, e As DragEventArgs) Handles txtOriginals.DragDrop, txtGenerated.DragDrop, txtModel.DragDrop
+        Dim field As TextBox = DirectCast(sender, TextBox)
+        Dim droppedPath As String = Me.GetDroppedPath(field, e)
+        e.Effect = DragDropEffects.None
+        If droppedPath Is Nothing Then Return
+        field.Text = droppedPath
+        e.Effect = DragDropEffects.Copy
     End Sub
 
     Private Sub BrowseFolder(field As TextBox)
