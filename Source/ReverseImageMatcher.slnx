@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="ReverseImageMatcher.Core/ReverseImageMatcher.Core.vbproj" />
+  <Project Path="ReverseImageMatcher.WinForms/ReverseImageMatcher.WinForms.vbproj" />
+  <Project Path="ReverseImageMatcher.Tests/ReverseImageMatcher.Tests.vbproj" />
+  <Project Path="ReverseImageMatcher.WinForms.Tests/ReverseImageMatcher.WinForms.Tests.vbproj" />
+</Solution>

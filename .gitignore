@@ -404,3 +404,14 @@ FodyWeavers.xsd
 !/Source/*/Resources/x64/*
 !/Source/*/Resources/x86/
 !/Source/*/Resources/x86/*
+
+# Reverse Image Matcher: downloaded model weights and local data
+/Source/models/
+/models/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+TestResults/
+.sonarqube/
+/Reverse-Image-Matcher_Build_*_win-x64.zip

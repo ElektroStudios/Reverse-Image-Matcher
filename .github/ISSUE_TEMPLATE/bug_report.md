@@ -29,6 +29,10 @@ If applicable, add screenshots to help explain your problem.
 **Environment (please complete the following information If applicable):**
  - OS: [e.g. Microsoft Windows 10 22H2 x64]
  - Program Version: [e.g. v1.0 x64]
+ - .NET Desktop Runtime version:
+ - Inference mode: [CPU / DirectML GPU, adapter index and GPU/driver if relevant]
+ - Model: [default DINOv2 Small ONNX / custom model]
+ - Collection size and options: [recursive search, maximum matches, automatic omission if relevant]
 
 **Additional context**
-Add any other context about the problem here.
+Add any relevant activity log excerpts or error details. Redact personal file paths, private images and sensitive information before posting. Do not attach your SQLite database unless specifically requested and sanitized.
