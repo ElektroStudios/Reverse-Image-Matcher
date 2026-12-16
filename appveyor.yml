@@ -2,6 +2,10 @@ version: CI Build {build}
 image: Visual Studio 2026
 configuration: Release
 
+environment:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
 # Source-only builds use the same verified model as local development.
 # Build configuration changes must not be excluded by skip_commits.
 skip_commits:
@@ -12,44 +16,45 @@ skip_commits:
     - '.claude/**/*'
     - '*.md'
 
+# Run native tools via cmd.exe so Windows PowerShell 5.1 cannot turn
+# informational stderr output into terminating RemoteException errors.
 before_build:
+  - cmd: dotnet --info
   - ps: |
       $ErrorActionPreference = 'Stop'
-      dotnet --info
       & .\Source\Download-ModelAndBuild.ps1 -SkipBuild -NoPause
-      dotnet restore Source\ReverseImageMatcher.slnx
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      Write-Host 'Model preparation completed.'
+  - cmd: dotnet restore Source\ReverseImageMatcher.slnx
 
 build_script:
-  - dotnet build Source\ReverseImageMatcher.slnx --configuration %configuration% --no-restore
+  - cmd: dotnet build Source\ReverseImageMatcher.slnx --configuration %configuration% --no-restore
 
 test_script:
-  - ps: |
-      $ErrorActionPreference = 'Stop'
-      $env:REVERSE_IMAGE_MATCHER_TEST_MODEL = (Resolve-Path .\Source\models\dinov2-small.onnx).Path
-      dotnet test Source\ReverseImageMatcher.Tests\ReverseImageMatcher.Tests.vbproj -c $env:CONFIGURATION --no-build --logger trx
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      dotnet test Source\ReverseImageMatcher.WinForms.Tests\ReverseImageMatcher.WinForms.Tests.vbproj -c $env:CONFIGURATION --no-build --logger trx
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  - cmd: |
+      set "REVERSE_IMAGE_MATCHER_TEST_MODEL=%APPVEYOR_BUILD_FOLDER%\Source\models\dinov2-small.onnx"
+      dotnet test Source\ReverseImageMatcher.Tests\ReverseImageMatcher.Tests.vbproj -c %configuration% --no-build --logger trx
+      if errorlevel 1 exit /b %errorlevel%
+      dotnet test Source\ReverseImageMatcher.WinForms.Tests\ReverseImageMatcher.WinForms.Tests.vbproj -c %configuration% --no-build --logger trx
+      if errorlevel 1 exit /b %errorlevel%
 
 # Package the executable and its dependencies, not all project/test bin folders.
 after_test:
+  - cmd: dotnet publish Source\ReverseImageMatcher.WinForms\ReverseImageMatcher.WinForms.vbproj -c %configuration% -r win-x64 --self-contained false -o "%APPVEYOR_BUILD_FOLDER%\artifacts\ReverseImageMatcher"
   - ps: |
       $ErrorActionPreference = 'Stop'
       $output = Join-Path $env:APPVEYOR_BUILD_FOLDER 'artifacts\ReverseImageMatcher'
-      dotnet publish Source\ReverseImageMatcher.WinForms\ReverseImageMatcher.WinForms.vbproj -c $env:CONFIGURATION -r win-x64 --self-contained false -o $output
-      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Model weights are downloaded separately; do not redistribute them in CI artifacts.
       $modelFolder = Join-Path $output 'models'
       if (Test-Path -LiteralPath $modelFolder) { Remove-Item -LiteralPath $modelFolder -Recurse -Force }
       Copy-Item -LiteralPath .\Source\Download-ModelAndBuild.ps1 -Destination $output
       Copy-Item -LiteralPath .\LICENSE -Destination $output
-      $archive = Join-Path $env:APPVEYOR_BUILD_FOLDER "Reverse-Image-Matcher_Build_$($env:APPVEYOR_BUILD_NUMBER)_win-x64.zip"
-      Push-Location -LiteralPath $output
-      try {
-          & 7z a -tzip $archive '.\*'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      } finally { Pop-Location }
+  - cmd: |
+      pushd "%APPVEYOR_BUILD_FOLDER%\artifacts\ReverseImageMatcher"
+      if errorlevel 1 exit /b %errorlevel%
+      7z a -tzip "%APPVEYOR_BUILD_FOLDER%\Reverse-Image-Matcher_Build_%APPVEYOR_BUILD_NUMBER%_win-x64.zip" ".\*"
+      set "archiveExitCode=%errorlevel%"
+      popd
+      exit /b %archiveExitCode%
 
 artifacts:
   - path: Reverse-Image-Matcher_Build_*_win-x64.zip
