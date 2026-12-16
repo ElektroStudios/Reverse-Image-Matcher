@@ -81,7 +81,8 @@ Namespace Theming
             Dim y As Integer = trackBounds.Top + CInt(Math.Round((trackBounds.Height - h) * CDbl(Me.first) / Me.MaxFirst()))
             Return New Rectangle(trackBounds.X, y, trackBounds.Width, h)
         End Function
-        Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
+        Protected Overrides Sub OnPaintBackground(pevent As PaintEventArgs)
+            ' OnPaint clears and renders the entire buffered surface in a single pass.
         End Sub
         Protected Overrides Sub OnPaint(e As PaintEventArgs)
             e.Graphics.Clear(Me.BackColor)

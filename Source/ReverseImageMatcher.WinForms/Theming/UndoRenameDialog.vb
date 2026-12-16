@@ -161,7 +161,8 @@ Namespace Theming
 
         Protected Overrides Sub Dispose(disposing As Boolean)
             If disposing Then
-                For Each picture As DarkPictureBox In New DarkPictureBox() {Me.OriginalPreview, Me.GeneratedPreview}
+                Dim pictures As DarkPictureBox() = {Me.OriginalPreview, Me.GeneratedPreview}
+                For Each picture As DarkPictureBox In pictures
                     If picture Is Nothing Then Continue For
                     Dim oldImage As Image = picture.BackgroundImage
                     picture.BackgroundImage = Nothing

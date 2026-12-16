@@ -21,7 +21,7 @@ Namespace Matching
             ArgumentNullException.ThrowIfNull(a)
             ArgumentNullException.ThrowIfNull(b)
             If count < 0 Then count = a.Length
-            If count < 0 OrElse aOffset < 0 OrElse bOffset < 0 OrElse count > a.Length - aOffset OrElse count > b.Length - bOffset Then Throw New ArgumentException("Invalid vector range.")
+            If aOffset < 0 OrElse bOffset < 0 OrElse count > a.Length - aOffset OrElse count > b.Length - bOffset Then Throw New ArgumentException("Invalid vector range.")
             Dim sum As New Vector(Of Single)(0.0F)
             Dim i As Integer = 0, lanes As Integer = Vector(Of Single).Count
             While i <= count - lanes

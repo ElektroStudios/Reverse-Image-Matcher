@@ -43,7 +43,9 @@ Namespace Storage
                     Try
                         File.Delete(backupPath)
                     Catch ex As IOException
+                        System.Diagnostics.Trace.TraceWarning("Could not remove the incomplete database backup: " & ex.Message)
                     Catch ex As UnauthorizedAccessException
+                        System.Diagnostics.Trace.TraceWarning("Could not access the incomplete database backup: " & ex.Message)
                     End Try
                     Throw
                 End Try

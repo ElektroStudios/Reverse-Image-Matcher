@@ -18,6 +18,8 @@ Imports ReverseImageMatcher.WinForms.Theming
 
 ''' <summary>Displays suggested source images and manages the current review session.</summary>
 Partial Public Class MainForm
+    ''' <summary>Filename of the persistent matching database.</summary>
+    Private Const DatabaseFileName As String = "index.sqlite3"
     Private ReadOnly dataFolder As String
     Private ReadOnly logLock As New Object()
     Private engine As ReviewSession
@@ -142,7 +144,9 @@ Partial Public Class MainForm
                 File.AppendAllText(Path.Combine(Me.dataFolder, "activity.log"), line & Environment.NewLine, Encoding.UTF8)
             Catch ex As IOException
                 ' Keep the UI usable even when the optional activity log cannot be written.
+                Trace.TraceWarning("Could not write activity log: " & ex.Message)
             Catch ex As UnauthorizedAccessException
+                Trace.TraceWarning("Could not access activity log: " & ex.Message)
             End Try
         End SyncLock
         If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
@@ -217,12 +221,7 @@ Partial Public Class MainForm
         ' Never disable a focused review button just because an async operation started.
         ' Handlers independently reject re-entrant clicks while busy.
         If Not Me.busy OrElse Me.resetInProgress Then
-            Me.btnAccept.Enabled = ready AndAlso Me.previewValid
-            Me.btnReject.Enabled = ready
-            Me.btnPrevious.Enabled = ready AndAlso Me.candidateIndex > 0
-            Me.btnSkip.Enabled = ready
-            Me.btnPreviousImage.Enabled = ready AndAlso Me.FindReviewable(Me.position, -1) >= 0
-            Me.RefreshUndoAvailability()
+            Me.UpdateReviewControls(ready)
         End If
         Me.btnReset.Enabled = Not Me.resetInProgress
         Me.btnLog.Enabled = Not Me.resetInProgress
@@ -237,6 +236,17 @@ Partial Public Class MainForm
         Me.numTopK.IsReadOnly = configurationLocked
     End Sub
 
+    ''' <summary>Updates the review actions after transient work has finished.</summary>
+    ''' <param name="ready">Whether the current image can be reviewed.</param>
+    Private Sub UpdateReviewControls(ready As Boolean)
+        Me.btnAccept.Enabled = ready AndAlso Me.previewValid
+        Me.btnReject.Enabled = ready
+        Me.btnPrevious.Enabled = ready AndAlso Me.candidateIndex > 0
+        Me.btnSkip.Enabled = ready
+        Me.btnPreviousImage.Enabled = ready AndAlso Me.FindReviewable(Me.position, -1) >= 0
+        Me.RefreshUndoAvailability()
+    End Sub
+
     Private Sub RefreshUndoAvailability()
         If Me.busy AndAlso Not Me.resetInProgress Then Return
         If Me.btnUndo IsNot Nothing Then Me.btnUndo.Enabled = Me.IsUndoAvailable()
@@ -245,7 +255,7 @@ Partial Public Class MainForm
     Private Function IsUndoAvailable() As Boolean
         If Me.busy OrElse Me.resetInProgress OrElse Me.sessionRenames.Count = 0 Then Return False
         Dim entry As SessionRename = Me.sessionRenames.Peek()
-        Dim databasePath As String = Path.Combine(Me.dataFolder, "index.sqlite3")
+        Dim databasePath As String = Path.Combine(Me.dataFolder, DatabaseFileName)
         If Not File.Exists(databasePath) Then Return False
         Try
             Using store As New FeatureStore(databasePath)
@@ -464,7 +474,7 @@ Partial Public Class MainForm
                                Dim extractor As DinoFeatureExtractor = Nothing
                                Dim store As FeatureStore = Nothing
                                Try
-                                   store = New FeatureStore(Path.Combine(Me.dataFolder, "index.sqlite3"))
+                                   store = New FeatureStore(Path.Combine(Me.dataFolder, DatabaseFileName))
                                    Dim renamer As New RenameService(store, originals, generated)
                                    Dim warnings As List(Of String) = renamer.Recover()
                                    For Each warning As String In warnings
@@ -546,44 +556,10 @@ Partial Public Class MainForm
             Dim currentPath As String = Me.files(Me.position)
             Me.ShowProgress(Me.position + 1, Me.files.Length, $"Matching {Me.position + 1}/{Me.files.Length}: {Path.GetFileName(currentPath)}")
             Try
-                Dim result As (Features As ImageFeatures, Ranked As List(Of MatchCandidate)) = Await Task.Run(Function() As (Features As ImageFeatures, Ranked As List(Of MatchCandidate))
-                                                Dim features As ImageFeatures = Me.engine.Features(currentPath, token)
-                                                Dim ranked As List(Of MatchCandidate) = Me.engine.Match(features, Me.reviewTopK, token)
-                                                Return (Features:=features, Ranked:=ranked)
-                                            End Function, token).ConfigureAwait(True)
-                token.ThrowIfCancellationRequested()
-                Me.query = result.Features
-                Me.candidates = result.Ranked
-                If Me.candidates.Count = 0 Then
-                    Me.skippedPaths.Add(currentPath)
-                    Me.unreadablePaths.Add(currentPath)
-                    Me.ClearReview()
-                    nextPosition = Me.FindReviewable(Me.position, direction)
-                    Continue While
-                End If
-                ' Do not treat a filename heuristic as a permanent, manually verified acceptance.
-                ' Only the highest-ranked visual match can trigger automatic omission.
-                Dim omitNamed As Boolean = False
-                If Me.skipAlreadyNamed AndAlso RenameService.HasMatchingName(currentPath, Me.candidates(0).Original.FilePath) Then
-                    Dim reviewAgain As Boolean = Await Task.Run(Function() As Boolean
-                                                                    Return Me.engine.Renamer.RequiresNameReview(currentPath)
-                                                                End Function, token).ConfigureAwait(True)
-                    omitNamed = Not reviewAgain
-                End If
-                If omitNamed Then
-                    Me.alreadyNamedPaths.Add(currentPath)
-                    Me.skippedPaths.Remove(currentPath)
-                    Me.ClearReview()
-                    nextPosition = Me.FindReviewable(Me.position, direction)
-                    Continue While
-                End If
-                Me.candidateIndex = 0
-                Dim bounds As Size = Me.picGenerated.ClientSize
-                Await Me.LoadPreviewAsync(Me.picGenerated, currentPath, bounds, token).ConfigureAwait(True)
-                Me.generatedPreviewBounds = bounds
-                Me.lblGenerated.Text = $"Unidentified image — {Path.GetFileName(Me.query.FilePath)}{Environment.NewLine}{Me.query.Width} × {Me.query.Height}"
-                Await Me.DisplayCandidateAsync(token).ConfigureAwait(True)
-                Return
+                If Await Me.PrepareReviewImageAsync(currentPath, token).ConfigureAwait(True) Then Return
+                Me.ClearReview()
+                nextPosition = Me.FindReviewable(Me.position, direction)
+                Continue While
             Catch ex As OperationCanceledException
                 Me.ClearReview()
                 Throw
@@ -596,6 +572,47 @@ Partial Public Class MainForm
             End Try
         End While
         Me.CompleteReview()
+    End Function
+
+    ''' <summary>Matches and loads one unidentified image or records why it is omitted.</summary>
+    ''' <param name="currentPath">Path of the current unidentified image.</param>
+    ''' <param name="token">Cancellation token for matching and preview loading.</param>
+    ''' <returns>True when the image is ready for manual review.</returns>
+    Private Async Function PrepareReviewImageAsync(currentPath As String, token As CancellationToken) As Task(Of Boolean)
+        Dim result As (Features As ImageFeatures, Ranked As List(Of MatchCandidate)) = Await Task.Run(Function() As (Features As ImageFeatures, Ranked As List(Of MatchCandidate))
+                                        Dim features As ImageFeatures = Me.engine.Features(currentPath, token)
+                                        Dim ranked As List(Of MatchCandidate) = Me.engine.Match(features, Me.reviewTopK, token)
+                                        Return (Features:=features, Ranked:=ranked)
+                                    End Function, token).ConfigureAwait(True)
+        token.ThrowIfCancellationRequested()
+        Me.query = result.Features
+        Me.candidates = result.Ranked
+        If Me.candidates.Count = 0 Then
+            Me.skippedPaths.Add(currentPath)
+            Me.unreadablePaths.Add(currentPath)
+            Return False
+        End If
+        ' Do not treat a filename heuristic as a permanent, manually verified acceptance.
+        ' Only the highest-ranked visual match can trigger automatic omission.
+        Dim omitNamed As Boolean = False
+        If Me.skipAlreadyNamed AndAlso RenameService.HasMatchingName(currentPath, Me.candidates(0).Original.FilePath) Then
+            Dim reviewAgain As Boolean = Await Task.Run(Function() As Boolean
+                                                            Return Me.engine.Renamer.RequiresNameReview(currentPath)
+                                                        End Function, token).ConfigureAwait(True)
+            omitNamed = Not reviewAgain
+        End If
+        If omitNamed Then
+            Me.alreadyNamedPaths.Add(currentPath)
+            Me.skippedPaths.Remove(currentPath)
+            Return False
+        End If
+        Me.candidateIndex = 0
+        Dim bounds As Size = Me.picGenerated.ClientSize
+        Await Me.LoadPreviewAsync(Me.picGenerated, currentPath, bounds, token).ConfigureAwait(True)
+        Me.generatedPreviewBounds = bounds
+        Me.lblGenerated.Text = $"Unidentified image — {Path.GetFileName(Me.query.FilePath)}{Environment.NewLine}{Me.query.Width} × {Me.query.Height}"
+        Await Me.DisplayCandidateAsync(token).ConfigureAwait(True)
+        Return True
     End Function
 
     Private Async Function DisplayCandidateAsync(token As CancellationToken) As Task
@@ -685,7 +702,7 @@ Partial Public Class MainForm
         If Not Me.btnUndo.Enabled Then Return
         Dim entry As SessionRename = Me.sessionRenames.Peek()
         Dim record As RenameRecord = entry.Record
-        Dim databasePath As String = Path.Combine(Me.dataFolder, "index.sqlite3")
+        Dim databasePath As String = Path.Combine(Me.dataFolder, DatabaseFileName)
         Await Me.RunBusy(Async Function(token As CancellationToken) As Task
                              Using dialog As New UndoRenameDialog(Me, record)
                                  Await dialog.LoadPreviewsAsync(token).ConfigureAwait(True)
@@ -802,7 +819,7 @@ Partial Public Class MainForm
             End If
             Me.EndReview("Backing up and resetting the database…")
             Me.txtLog.ClearLog()
-            Dim databasePath As String = Path.Combine(Me.dataFolder, "index.sqlite3")
+            Dim databasePath As String = Path.Combine(Me.dataFolder, DatabaseFileName)
             Dim backup As String = Await Task.Run(Function() DatabaseResetService.Reset(databasePath)).ConfigureAwait(True)
             Me.sessionRenames.Clear()
             Me.resetInProgress = False

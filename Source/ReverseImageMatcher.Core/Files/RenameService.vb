@@ -12,6 +12,12 @@ Imports ReverseImageMatcher.Core.Storage
 Namespace Files
     ''' <summary>Plans, journals, verifies and reverses image filename changes within a collection.</summary>
     Public NotInheritable Class RenameService
+        ''' <summary>Persisted status for a filename-preserving confirmation.</summary>
+        Private Const StatusVerified As String = "verified"
+        ''' <summary>Persisted status for a completed rename.</summary>
+        Private Const StatusCompleted As String = "completed"
+        ''' <summary>Persisted status for a withdrawn acceptance.</summary>
+        Private Const StatusUndone As String = "undone"
         Private ReadOnly store As FeatureStore
         Private ReadOnly originalsRoot As String
         Private ReadOnly generatedRoot As String
@@ -85,12 +91,13 @@ Namespace Files
                 End If
                 max = Math.Max(max, number)
             Next
+            Dim target As String
             Do
                 If max = Long.MaxValue Then Throw New IOException("No further numeric suffix is available for: " & stem)
                 max += 1
-                Dim target As String = Path.Combine(folder, prefix & max.ToString(CultureInfo.InvariantCulture) & extension)
-                If Not File.Exists(target) AndAlso Not Directory.Exists(target) Then Return target
-            Loop
+                target = Path.Combine(folder, prefix & max.ToString(CultureInfo.InvariantCulture) & extension)
+            Loop While File.Exists(target) OrElse Directory.Exists(target)
+            Return target
         End Function
 
         ''' <summary>Computes the prefixed XXH3-128 fingerprint of a file.</summary>
@@ -128,9 +135,8 @@ Namespace Files
             Using stream As New FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan),
                   legacyAlgorithm As IncrementalHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
                 Dim readBuffer(65535) As Byte
-                Do
-                    Dim count As Integer = stream.Read(readBuffer, 0, readBuffer.Length)
-                    If count = 0 Then Exit Do
+                Dim count As Integer = stream.Read(readBuffer, 0, readBuffer.Length)
+                While count > 0
                     legacyAlgorithm.AppendData(readBuffer, 0, count)
                     If count = readBuffer.Length Then
                         algorithm.Append(readBuffer)
@@ -139,7 +145,8 @@ Namespace Files
                         Global.System.Buffer.BlockCopy(readBuffer, 0, tail, 0, count)
                         algorithm.Append(tail)
                     End If
-                Loop
+                    count = stream.Read(readBuffer, 0, readBuffer.Length)
+                End While
                 currentHash = "xxh128:" & Convert.ToHexString(algorithm.GetCurrentHash())
                 Return Convert.ToHexString(legacyAlgorithm.GetHashAndReset())
             End Using
@@ -184,7 +191,7 @@ Namespace Files
             If HasMatchingName(query.FilePath, original.FilePath) Then
                 ' A manual confirmation is persistent and reversible without a filesystem move.
                 Dim verifiedId As Long = Me.store.RecordVerifiedName(query.FilePath, original.FilePath, sha)
-                Return New RenameRecord With {.Id = verifiedId, .Source = query.FilePath, .Target = query.FilePath, .Original = original.FilePath, .Sha = sha, .Status = "verified"}
+                Return New RenameRecord With {.Id = verifiedId, .Source = query.FilePath, .Target = query.FilePath, .Original = original.FilePath, .Sha = sha, .Status = StatusVerified}
             End If
             Me.CheckGenerated(target)
             Dim id As Long = Me.store.BeginRename(query.FilePath, target, original.FilePath, sha)
@@ -195,8 +202,8 @@ Namespace Files
                 If File.Exists(query.FilePath) AndAlso Hash(query.FilePath) = sha Then Me.store.SetStatus(id, "aborted")
                 Throw
             End Try
-            Me.store.SetStatus(id, "completed")
-            Return New RenameRecord With {.Id = id, .Source = query.FilePath, .Target = target, .Original = original.FilePath, .Sha = sha, .Status = "completed"}
+            Me.store.SetStatus(id, StatusCompleted)
+            Return New RenameRecord With {.Id = id, .Source = query.FilePath, .Target = target, .Original = original.FilePath, .Sha = sha, .Status = StatusCompleted}
         End Function
         ''' <summary>Checks the persisted acceptance records and upgrades a verified legacy hash when necessary.</summary>
         ''' <param name="filePath">Unidentified image path.</param>
@@ -207,41 +214,41 @@ Namespace Files
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath)
             Dim currentHash As String = Nothing
             Dim legacy As String = Nothing
-            For Each status As String In New String() {"completed", "verified"}
+            Dim statuses As String() = {StatusCompleted, StatusVerified}
+            For Each status As String In statuses
                 For Each record As RenameRecord In Me.store.ReadRenames(status, filePath)
-                    If IsLegacyHash(record.Sha) Then
-                        If legacy Is Nothing Then legacy = ReadLegacyAndCurrent(filePath, currentHash)
-                        If String.Equals(record.Sha, legacy, StringComparison.OrdinalIgnoreCase) Then
-                            Me.store.UpgradeHash(record.Id, record.Sha, currentHash)
-                            Return True
-                        End If
-                    Else
-                        If currentHash Is Nothing Then currentHash = Hash(filePath)
-                        If String.Equals(record.Sha, currentHash, StringComparison.Ordinal) Then Return True
-                    End If
+                    If Me.MatchesAcceptance(record, filePath, currentHash, legacy) Then Return True
                 Next
             Next
             Return False
+        End Function
+
+        ''' <summary>Compares a journal entry to the file, reusing digests and upgrading legacy hashes when verified.</summary>
+        ''' <param name="record">Persisted acceptance.</param>
+        ''' <param name="filePath">File whose identity is being checked.</param>
+        ''' <param name="currentHash">Cached XXH3-128 digest, computed if needed.</param>
+        ''' <param name="legacy">Cached SHA-256 digest, computed only for legacy entries.</param>
+        ''' <returns>Whether the journal entry matches the file content.</returns>
+        Private Function MatchesAcceptance(record As RenameRecord, filePath As String, ByRef currentHash As String, ByRef legacy As String) As Boolean
+            If IsLegacyHash(record.Sha) Then
+                If legacy Is Nothing Then legacy = ReadLegacyAndCurrent(filePath, currentHash)
+                If Not String.Equals(record.Sha, legacy, StringComparison.OrdinalIgnoreCase) Then Return False
+                Me.store.UpgradeHash(record.Id, record.Sha, currentHash)
+                Return True
+            End If
+            If currentHash Is Nothing Then currentHash = Hash(filePath)
+            Return String.Equals(record.Sha, currentHash, StringComparison.Ordinal)
         End Function
         ''' <summary>Reconciles incomplete journal entries against the current filesystem state.</summary>
         ''' <returns>Warnings for operations which cannot be reconciled safely.</returns>
         Public Function Recover() As List(Of String)
             Dim warnings As New List(Of String)
-            For Each state As String In New String() {"pending", "undo_pending"}
+            Dim states As String() = {"pending", "undo_pending"}
+            For Each state As String In states
                 For Each record As RenameRecord In Me.store.ReadRenames(state)
                     If Not ImageFiles.Inside(record.Source, Me.generatedRoot) OrElse Not ImageFiles.Inside(record.Target, Me.generatedRoot) Then Continue For
                     Try
-                        Me.CheckGenerated(record.Source)
-                        Me.CheckGenerated(record.Target)
-                        Dim sourceExists As Boolean = File.Exists(record.Source)
-                        Dim targetExists As Boolean = File.Exists(record.Target)
-                        If sourceExists AndAlso Not targetExists AndAlso MatchesHash(record.Source, record.Sha) Then
-                            Me.store.SetStatus(record.Id, If(state = "pending", "aborted", "undone"))
-                        ElseIf targetExists AndAlso Not sourceExists AndAlso MatchesHash(record.Target, record.Sha) Then
-                            Me.store.SetStatus(record.Id, "completed")
-                        Else
-                            warnings.Add("Unresolved journal entry " & record.Id.ToString() & ": " & record.Source & " -> " & record.Target)
-                        End If
+                        Me.RecoverRecord(record, state, warnings)
                     Catch ex As Exception
                         warnings.Add(ex.Message)
                     End Try
@@ -249,9 +256,27 @@ Namespace Files
             Next
             Return warnings
         End Function
+        ''' <summary>Reconciles one incomplete journal entry with the filesystem.</summary>
+        ''' <param name="record">Incomplete journal entry.</param>
+        ''' <param name="state">Status under recovery.</param>
+        ''' <param name="warnings">Collection receiving unresolved-entry diagnostics.</param>
+        Private Sub RecoverRecord(record As RenameRecord, state As String, warnings As List(Of String))
+            Me.CheckGenerated(record.Source)
+            Me.CheckGenerated(record.Target)
+            Dim sourceExists As Boolean = File.Exists(record.Source)
+            Dim targetExists As Boolean = File.Exists(record.Target)
+            If sourceExists AndAlso Not targetExists AndAlso MatchesHash(record.Source, record.Sha) Then
+                Me.store.SetStatus(record.Id, If(state = "pending", "aborted", StatusUndone))
+            ElseIf targetExists AndAlso Not sourceExists AndAlso MatchesHash(record.Target, record.Sha) Then
+                Me.store.SetStatus(record.Id, StatusCompleted)
+            Else
+                warnings.Add("Unresolved journal entry " & record.Id.ToString() & ": " & record.Source & " -> " & record.Target)
+            End If
+        End Sub
+
         Private Function FindLastAcceptance() As RenameRecord
-            Dim renamed As RenameRecord = Me.store.ReadRenames("completed").Find(AddressOf Me.IsCollectionRename)
-            Dim verified As RenameRecord = Me.store.ReadRenames("verified").Find(AddressOf Me.IsCollectionRename)
+            Dim renamed As RenameRecord = Me.store.ReadRenames(StatusCompleted).Find(AddressOf Me.IsCollectionRename)
+            Dim verified As RenameRecord = Me.store.ReadRenames(StatusVerified).Find(AddressOf Me.IsCollectionRename)
             If renamed Is Nothing Then Return verified
             If verified Is Nothing Then Return renamed
             Return If(verified.Id > renamed.Id, verified, renamed)
@@ -264,7 +289,7 @@ Namespace Files
         ''' <exception cref="ArgumentException">The path is empty or whitespace.</exception>
         Public Function RequiresNameReview(filePath As String) As Boolean
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath)
-            For Each record As RenameRecord In Me.store.ReadRenames("undone", filePath)
+            For Each record As RenameRecord In Me.store.ReadRenames(StatusUndone, filePath)
                 If String.Equals(record.Source, record.Target, StringComparison.OrdinalIgnoreCase) AndAlso
                     Me.IsCollectionRename(record) Then
                     Me.CheckGenerated(filePath)
@@ -299,13 +324,13 @@ Namespace Files
             If record Is Nothing OrElse Not Me.IsCollectionRename(record) OrElse Me.HasPendingRename() Then Return False
             Dim current As RenameRecord = Me.FindExactAcceptance(record)
             If current Is Nothing OrElse Not File.Exists(current.Target) Then Return False
-            Return If(String.Equals(current.Status, "verified", StringComparison.Ordinal),
+            Return If(String.Equals(current.Status, StatusVerified, StringComparison.Ordinal),
                 String.Equals(current.Source, current.Target, StringComparison.OrdinalIgnoreCase),
                 Not File.Exists(current.Source) AndAlso Not Directory.Exists(current.Source))
         End Function
 
         Private Function FindExactAcceptance(expected As RenameRecord) As RenameRecord
-            If Not String.Equals(expected.Status, "completed", StringComparison.Ordinal) AndAlso Not String.Equals(expected.Status, "verified", StringComparison.Ordinal) Then Return Nothing
+            If Not String.Equals(expected.Status, StatusCompleted, StringComparison.Ordinal) AndAlso Not String.Equals(expected.Status, StatusVerified, StringComparison.Ordinal) Then Return Nothing
             Return Me.store.ReadRenames(expected.Status, expected.Target).Find(
                 Function(row As RenameRecord) row.Id = expected.Id AndAlso String.Equals(row.Source, expected.Source, StringComparison.OrdinalIgnoreCase) AndAlso
                     String.Equals(row.Target, expected.Target, StringComparison.OrdinalIgnoreCase) AndAlso String.Equals(row.Sha, expected.Sha, StringComparison.Ordinal))
@@ -334,22 +359,27 @@ Namespace Files
             If record Is Nothing Then Throw New IOException("The selected acceptance is no longer available for undo.")
             Me.CheckGenerated(record.Source)
             Me.CheckGenerated(record.Target)
-            If String.Equals(record.Status, "verified", StringComparison.Ordinal) Then
-                If Not String.Equals(record.Source, record.Target, StringComparison.OrdinalIgnoreCase) Then Throw New IOException("Invalid confirmation paths.")
-                If Not File.Exists(record.Target) OrElse Not MatchesHash(record.Target, record.Sha) Then Throw New IOException("Confirmed file is missing or changed; cannot undo.")
-                Me.store.SetStatus(record.Id, "undone")
-                Return record.Source
-            End If
+            If String.Equals(record.Status, StatusVerified, StringComparison.Ordinal) Then Return Me.UndoVerification(record)
             If File.Exists(record.Source) OrElse Directory.Exists(record.Source) Then Throw New IOException("Previous filename is occupied; cannot undo.")
             If Not File.Exists(record.Target) OrElse Not MatchesHash(record.Target, record.Sha) Then Throw New IOException("Renamed file is missing or changed; cannot undo.")
             Me.store.SetStatus(record.Id, "undo_pending")
             Try
                 File.Move(record.Target, record.Source, False)
             Catch
-                If File.Exists(record.Target) AndAlso MatchesHash(record.Target, record.Sha) Then Me.store.SetStatus(record.Id, "completed")
+                If File.Exists(record.Target) AndAlso MatchesHash(record.Target, record.Sha) Then Me.store.SetStatus(record.Id, StatusCompleted)
                 Throw
             End Try
-            Me.store.SetStatus(record.Id, "undone")
+            Me.store.SetStatus(record.Id, StatusUndone)
+            Return record.Source
+        End Function
+        ''' <summary>Withdraws an exact verified acceptance without moving the file.</summary>
+        ''' <param name="record">Previously verified journal entry.</param>
+        ''' <returns>The unchanged file path.</returns>
+        ''' <exception cref="IOException">The confirmation paths or file contents are no longer valid.</exception>
+        Private Function UndoVerification(record As RenameRecord) As String
+            If Not String.Equals(record.Source, record.Target, StringComparison.OrdinalIgnoreCase) Then Throw New IOException("Invalid confirmation paths.")
+            If Not File.Exists(record.Target) OrElse Not MatchesHash(record.Target, record.Sha) Then Throw New IOException("Confirmed file is missing or changed; cannot undo.")
+            Me.store.SetStatus(record.Id, StatusUndone)
             Return record.Source
         End Function
     End Class

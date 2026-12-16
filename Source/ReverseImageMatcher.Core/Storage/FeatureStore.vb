@@ -69,15 +69,17 @@ Namespace Storage
             ArgumentException.ThrowIfNullOrWhiteSpace(model)
             Using cmd As SqliteCommand = Me.db.CreateCommand()
                 cmd.CommandText = "INSERT OR REPLACE INTO features VALUES($p,$m,$b,$t,$w,$h,$c,$a,$r)"
-                cmd.Parameters.AddWithValue("$p", item.FilePath)
-                cmd.Parameters.AddWithValue("$m", model)
-                cmd.Parameters.AddWithValue("$b", item.Length)
-                cmd.Parameters.AddWithValue("$t", item.ModifiedTicks)
-                cmd.Parameters.AddWithValue("$w", item.Width)
-                cmd.Parameters.AddWithValue("$h", item.Height)
-                cmd.Parameters.AddWithValue("$c", Pack(item.GlobalVector))
-                cmd.Parameters.AddWithValue("$a", Pack(item.MeanVector))
-                cmd.Parameters.AddWithValue("$r", Pack(item.Regions))
+                With cmd.Parameters
+                    .AddWithValue("$p", item.FilePath)
+                    .AddWithValue("$m", model)
+                    .AddWithValue("$b", item.Length)
+                    .AddWithValue("$t", item.ModifiedTicks)
+                    .AddWithValue("$w", item.Width)
+                    .AddWithValue("$h", item.Height)
+                    .AddWithValue("$c", Pack(item.GlobalVector))
+                    .AddWithValue("$a", Pack(item.MeanVector))
+                    .AddWithValue("$r", Pack(item.Regions))
+                End With
                 cmd.ExecuteNonQuery()
             End Using
         End Sub
@@ -168,9 +170,13 @@ Namespace Storage
             ArgumentException.ThrowIfNullOrWhiteSpace(status)
             Dim result As New List(Of RenameRecord)
             Using cmd As SqliteCommand = Me.db.CreateCommand()
-                cmd.CommandText = "SELECT id,source,target,original,sha,status FROM renames WHERE status=$s" & If(target Is Nothing, "", " AND target=$t COLLATE NOCASE") & " ORDER BY id DESC"
+                If target Is Nothing Then
+                    cmd.CommandText = "SELECT id,source,target,original,sha,status FROM renames WHERE status=$s ORDER BY id DESC"
+                Else
+                    cmd.CommandText = "SELECT id,source,target,original,sha,status FROM renames WHERE status=$s AND target=$t COLLATE NOCASE ORDER BY id DESC"
+                    cmd.Parameters.AddWithValue("$t", target)
+                End If
                 cmd.Parameters.AddWithValue("$s", status)
-                If target IsNot Nothing Then cmd.Parameters.AddWithValue("$t", target)
                 Using reader As SqliteDataReader = cmd.ExecuteReader()
                     While reader.Read()
                         result.Add(New RenameRecord With {.Id = reader.GetInt64(0), .Source = reader.GetString(1), .Target = reader.GetString(2), .Original = reader.GetString(3), .Sha = reader.GetString(4), .Status = reader.GetString(5)})

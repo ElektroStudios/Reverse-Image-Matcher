@@ -159,10 +159,10 @@ Namespace Theming
             Me.DoubleBuffered = True
             Me.SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw, True)
         End Sub
-        Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
+        Protected Overrides Sub OnPaintBackground(pevent As PaintEventArgs)
             ' The entire surface is painted once into the buffered paint surface.
         End Sub
-        Protected Overrides Sub OnPaint(e As PaintEventArgs)
+        Protected Overrides Sub OnPaint(pevent As PaintEventArgs)
             Dim colored As Boolean = Not Me.accent.IsEmpty AndAlso Me.Enabled
             Dim fill As Color = If(colored, Me.accent, DarkTheme.Surface)
             Dim ink As Color = If(colored, DarkTheme.Ink, DarkTheme.TextColor)
@@ -176,21 +176,27 @@ Namespace Theming
                 fill = DarkTheme.Blend(fill, Color.White, 0.09)
                 stroke = If(colored, Me.accent, DarkTheme.HoverBorder)
             End If
-            e.Graphics.Clear(fill)
-            DarkTheme.Outline(e.Graphics, Me.ClientRectangle, stroke)
+            pevent.Graphics.Clear(fill)
+            DarkTheme.Outline(pevent.Graphics, Me.ClientRectangle, stroke)
+            Me.DrawCaption(pevent.Graphics, ink)
+            If Me.Focused AndAlso Me.Enabled Then
+                Dim focusBounds As Rectangle = Rectangle.Inflate(Me.ClientRectangle, -3, -3)
+                DarkTheme.Outline(pevent.Graphics, focusBounds, If(colored, DarkTheme.Ink, DarkTheme.Blue))
+            End If
+        End Sub
+        ''' <summary>Draws the button glyph and caption within their measured bounds.</summary>
+        ''' <param name="canvas">Buffered drawing surface.</param>
+        ''' <param name="ink">Resolved text and glyph color.</param>
+        Private Sub DrawCaption(canvas As Graphics, ink As Color)
             Dim glyphBounds As Rectangle
             Dim captionBounds As Rectangle = Me.GetCaptionBounds(glyphBounds)
             If Not glyphBounds.IsEmpty Then
-                ButtonGlyphs.Draw(e.Graphics, glyphBounds, Me.iconGlyph, ink)
+                ButtonGlyphs.Draw(canvas, glyphBounds, Me.iconGlyph, ink)
             End If
             If captionBounds.Width > 0 AndAlso captionBounds.Height > 0 AndAlso Not String.IsNullOrEmpty(Me.Text) Then
                 Dim flags As TextFormatFlags = CaptionPaintFlags Or If(Me.iconGlyph = ButtonGlyph.None, TextFormatFlags.HorizontalCenter, TextFormatFlags.Left)
                 If Me.MeasureCaption().Width > captionBounds.Width Then flags = flags Or TextFormatFlags.EndEllipsis
-                TextRenderer.DrawText(e.Graphics, Me.Text, Me.Font, captionBounds, ink, flags)
-            End If
-            If Me.Focused AndAlso Me.Enabled Then
-                Dim focusBounds As Rectangle = Rectangle.Inflate(Me.ClientRectangle, -3, -3)
-                DarkTheme.Outline(e.Graphics, focusBounds, If(colored, DarkTheme.Ink, DarkTheme.Blue))
+                TextRenderer.DrawText(canvas, Me.Text, Me.Font, captionBounds, ink, flags)
             End If
         End Sub
         Protected Overrides Sub OnMouseEnter(e As EventArgs)
@@ -204,14 +210,14 @@ Namespace Theming
             Me.pressed = False
             Me.Invalidate()
         End Sub
-        Protected Overrides Sub OnMouseDown(e As MouseEventArgs)
-            MyBase.OnMouseDown(e)
-            If e.Button = MouseButtons.Left Then Me.pressed = True
+        Protected Overrides Sub OnMouseDown(mevent As MouseEventArgs)
+            MyBase.OnMouseDown(mevent)
+            If mevent.Button = MouseButtons.Left Then Me.pressed = True
             Me.Invalidate()
         End Sub
-        Protected Overrides Sub OnMouseUp(e As MouseEventArgs)
+        Protected Overrides Sub OnMouseUp(mevent As MouseEventArgs)
             Me.pressed = False
-            MyBase.OnMouseUp(e)
+            MyBase.OnMouseUp(mevent)
             Me.Invalidate()
         End Sub
         Protected Overrides Sub OnMouseCaptureChanged(e As EventArgs)
@@ -219,14 +225,14 @@ Namespace Theming
             If Not Me.Capture Then Me.pressed = False
             Me.Invalidate()
         End Sub
-        Protected Overrides Sub OnKeyDown(e As KeyEventArgs)
-            MyBase.OnKeyDown(e)
-            If e.KeyCode = Keys.Space Then Me.pressed = True
+        Protected Overrides Sub OnKeyDown(kevent As KeyEventArgs)
+            MyBase.OnKeyDown(kevent)
+            If kevent.KeyCode = Keys.Space Then Me.pressed = True
             Me.Invalidate()
         End Sub
-        Protected Overrides Sub OnKeyUp(e As KeyEventArgs)
+        Protected Overrides Sub OnKeyUp(kevent As KeyEventArgs)
             Me.pressed = False
-            MyBase.OnKeyUp(e)
+            MyBase.OnKeyUp(kevent)
             Me.Invalidate()
         End Sub
         Protected Overrides Sub OnGotFocus(e As EventArgs)
@@ -353,23 +359,25 @@ Namespace Theming
             Dim measured As Size = TextRenderer.MeasureText(Me.Text, Me.Font, New Size(4096, 4096), TextFormatFlags.SingleLine Or TextFormatFlags.NoPrefix)
             Return New Size(measured.Width + DarkTheme.Scale(Me, 28), Math.Max(measured.Height + DarkTheme.Scale(Me, 6), DarkTheme.Scale(Me, 26)))
         End Function
-        Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
+        Protected Overrides Sub OnPaintBackground(pevent As PaintEventArgs)
+            ' OnPaint clears and renders the entire buffered surface in a single pass.
         End Sub
-        Protected Overrides Sub OnPaint(e As PaintEventArgs)
-            e.Graphics.Clear(Me.BackColor)
+        Protected Overrides Sub OnPaint(pevent As PaintEventArgs)
+            pevent.Graphics.Clear(Me.BackColor)
             Dim markSize As Integer = DarkTheme.Scale(Me, 16)
             Dim mark As New Rectangle(1, (Me.Height - markSize) \ 2, markSize, markSize)
             Using brush As New SolidBrush(If(Me.Checked AndAlso Me.Enabled, DarkTheme.Blue, DarkTheme.Field))
-                e.Graphics.FillRectangle(brush, mark)
+                pevent.Graphics.FillRectangle(brush, mark)
             End Using
-            DarkTheme.Outline(e.Graphics, mark, If(Me.Focused, DarkTheme.Blue, DarkTheme.HoverBorder))
+            DarkTheme.Outline(pevent.Graphics, mark, If(Me.Focused, DarkTheme.Blue, DarkTheme.HoverBorder))
             If Me.Checked Then
                 Using pen As New Pen(If(Me.Enabled, DarkTheme.Ink, DarkTheme.DisabledText), Math.Max(1, DarkTheme.Scale(Me, 2)))
-                    e.Graphics.DrawLines(pen, New Point() {New Point(mark.X + markSize \ 4, mark.Y + markSize \ 2), New Point(mark.X + markSize * 2 \ 5, mark.Y + markSize * 3 \ 4), New Point(mark.X + markSize * 4 \ 5, mark.Y + markSize \ 4)})
+                    Dim points As Point() = {New Point(mark.X + markSize \ 4, mark.Y + markSize \ 2), New Point(mark.X + markSize * 2 \ 5, mark.Y + markSize * 3 \ 4), New Point(mark.X + markSize * 4 \ 5, mark.Y + markSize \ 4)}
+                    pevent.Graphics.DrawLines(pen, points)
                 End Using
             End If
             Dim textBounds As New Rectangle(markSize + DarkTheme.Scale(Me, 7), 0, Math.Max(0, Me.Width - markSize - DarkTheme.Scale(Me, 7)), Me.Height)
-            TextRenderer.DrawText(e.Graphics, Me.Text, Me.Font, textBounds, If(Me.Enabled, Me.ForeColor, DarkTheme.DisabledText), TextFormatFlags.Left Or TextFormatFlags.VerticalCenter Or TextFormatFlags.NoPrefix Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis)
+            TextRenderer.DrawText(pevent.Graphics, Me.Text, Me.Font, textBounds, If(Me.Enabled, Me.ForeColor, DarkTheme.DisabledText), TextFormatFlags.Left Or TextFormatFlags.VerticalCenter Or TextFormatFlags.NoPrefix Or TextFormatFlags.SingleLine Or TextFormatFlags.EndEllipsis)
         End Sub
         Protected Overrides Sub OnCheckedChanged(e As EventArgs)
             MyBase.OnCheckedChanged(e)
@@ -646,9 +654,9 @@ Namespace Theming
             Me.BackgroundImageLayout = ImageLayout.Zoom
             Me.SizeMode = PictureBoxSizeMode.Zoom
         End Sub
-        Protected Overrides Sub OnPaint(e As PaintEventArgs)
-            MyBase.OnPaint(e)
-            DarkTheme.Outline(e.Graphics, Me.ClientRectangle, DarkTheme.Border)
+        Protected Overrides Sub OnPaint(pe As PaintEventArgs)
+            MyBase.OnPaint(pe)
+            DarkTheme.Outline(pe.Graphics, Me.ClientRectangle, DarkTheme.Border)
         End Sub
     End Class
 
@@ -687,7 +695,8 @@ Namespace Theming
                 Me.Invalidate()
             End Set
         End Property
-        Protected Overrides Sub OnPaintBackground(e As PaintEventArgs)
+        Protected Overrides Sub OnPaintBackground(pevent As PaintEventArgs)
+            ' OnPaint clears and renders the entire buffered surface in a single pass.
         End Sub
         Protected Overrides Sub OnPaint(e As PaintEventArgs)
             e.Graphics.Clear(Me.BackColor)

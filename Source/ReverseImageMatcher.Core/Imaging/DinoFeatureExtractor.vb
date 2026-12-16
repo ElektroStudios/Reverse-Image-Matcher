@@ -101,7 +101,11 @@ Namespace Imaging
             Using inputValue As OrtValue = OrtValue.CreateTensorValueFromMemory(Of Single)(input, New Long() {1, 3, Side, Side}),
                   outputValue As OrtValue = OrtValue.CreateTensorValueFromMemory(Of Single)(output, New Long() {1, 1 + PatchSide * PatchSide, ImageFeatures.Dimensions}),
                   options As New RunOptions()
-                instance.Run(options, New String() {inputName}, New OrtValue() {inputValue}, New String() {outputName}, New OrtValue() {outputValue})
+                Dim inputNames As String() = {inputName}
+                Dim inputValues As OrtValue() = {inputValue}
+                Dim outputNames As String() = {outputName}
+                Dim outputValues As OrtValue() = {outputValue}
+                instance.Run(options, inputNames, inputValues, outputNames, outputValues)
             End Using
             Return output
         End Function

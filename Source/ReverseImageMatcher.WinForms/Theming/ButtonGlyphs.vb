@@ -28,6 +28,39 @@ Namespace Theming
 
     ''' <summary>Draws consistent vector icons using the button's current foreground color.</summary>
     Friend Module ButtonGlyphs
+        ''' <summary>Polyline vertices for the Folder glyph.</summary>
+        Private ReadOnly FolderPoints As Point() = {New Point(1, 13), New Point(1, 3), New Point(6, 3), New Point(8, 5), New Point(14, 5), New Point(14, 13), New Point(1, 13)}
+
+        ''' <summary>Polyline vertices for the Reset glyph.</summary>
+        Private ReadOnly ResetPoints As Point() = {New Point(2, 2), New Point(2, 7), New Point(7, 7)}
+
+        ''' <summary>Polyline vertices for the Collapse glyph.</summary>
+        Private ReadOnly CollapsePoints As Point() = {New Point(3, 10), New Point(8, 5), New Point(13, 10)}
+
+        ''' <summary>Polyline vertices for the Expand glyph.</summary>
+        Private ReadOnly ExpandPoints As Point() = {New Point(3, 5), New Point(8, 10), New Point(13, 5)}
+
+        ''' <summary>Polyline vertices for the HideLog glyph.</summary>
+        Private ReadOnly HideLogPoints As Point() = {New Point(5, 6), New Point(8, 3), New Point(11, 6)}
+
+        ''' <summary>Polyline vertices for the ShowLog glyph.</summary>
+        Private ReadOnly ShowLogPoints As Point() = {New Point(5, 4), New Point(8, 7), New Point(11, 4)}
+
+        ''' <summary>Polyline vertices for the Accept glyph.</summary>
+        Private ReadOnly AcceptPoints As Point() = {New Point(2, 8), New Point(6, 12), New Point(14, 3)}
+
+        ''' <summary>Polyline vertices for the Previous glyph.</summary>
+        Private ReadOnly PreviousPoints As Point() = {New Point(10, 3), New Point(5, 8), New Point(10, 13)}
+
+        ''' <summary>Polyline vertices for the PreviousImage glyph.</summary>
+        Private ReadOnly PreviousImagePoints As Point() = {New Point(12, 3), New Point(6, 8), New Point(12, 13)}
+
+        ''' <summary>Polyline vertices for the NextImage glyph.</summary>
+        Private ReadOnly NextImagePoints As Point() = {New Point(4, 3), New Point(10, 8), New Point(4, 13)}
+
+        ''' <summary>Polyline vertices for the Undo glyph.</summary>
+        Private ReadOnly UndoPoints As Point() = {New Point(6, 2), New Point(2, 6), New Point(6, 10)}
+
         Friend Sub Draw(canvas As Graphics, bounds As Rectangle, glyph As ButtonGlyph, ink As Color)
             If glyph = ButtonGlyph.None OrElse bounds.Width <= 0 OrElse bounds.Height <= 0 Then Return
             Dim saved As GraphicsState = canvas.Save()
@@ -38,7 +71,7 @@ Namespace Theming
                 Using pen As New Pen(ink, 1.6F) With {.StartCap = LineCap.Round, .EndCap = LineCap.Round, .LineJoin = LineJoin.Round}
                     Select Case glyph
                         Case ButtonGlyph.Folder, ButtonGlyph.LogFolder
-                            canvas.DrawLines(pen, {New Point(1, 13), New Point(1, 3), New Point(6, 3), New Point(8, 5), New Point(14, 5), New Point(14, 13), New Point(1, 13)})
+                            canvas.DrawLines(pen, FolderPoints)
                             If glyph = ButtonGlyph.LogFolder Then canvas.DrawLine(pen, 4, 9, 11, 9)
                         Case ButtonGlyph.Search
                             canvas.DrawEllipse(pen, 2, 2, 9, 9)
@@ -47,34 +80,34 @@ Namespace Theming
                             canvas.DrawRectangle(pen, 3, 3, 10, 10)
                         Case ButtonGlyph.Reset
                             canvas.DrawArc(pen, 3, 3, 11, 11, -75, 285)
-                            canvas.DrawLines(pen, {New Point(2, 2), New Point(2, 7), New Point(7, 7)})
+                            canvas.DrawLines(pen, ResetPoints)
                         Case ButtonGlyph.Collapse
-                            canvas.DrawLines(pen, {New Point(3, 10), New Point(8, 5), New Point(13, 10)})
+                            canvas.DrawLines(pen, CollapsePoints)
                         Case ButtonGlyph.Expand
-                            canvas.DrawLines(pen, {New Point(3, 5), New Point(8, 10), New Point(13, 5)})
+                            canvas.DrawLines(pen, ExpandPoints)
                         Case ButtonGlyph.HideLog, ButtonGlyph.ShowLog
                             canvas.DrawRectangle(pen, 2, 2, 12, 12)
                             canvas.DrawLine(pen, 3, 10, 13, 10)
                             If glyph = ButtonGlyph.HideLog Then
-                                canvas.DrawLines(pen, {New Point(5, 6), New Point(8, 3), New Point(11, 6)})
+                                canvas.DrawLines(pen, HideLogPoints)
                             Else
-                                canvas.DrawLines(pen, {New Point(5, 4), New Point(8, 7), New Point(11, 4)})
+                                canvas.DrawLines(pen, ShowLogPoints)
                             End If
                         Case ButtonGlyph.Accept
-                            canvas.DrawLines(pen, {New Point(2, 8), New Point(6, 12), New Point(14, 3)})
+                            canvas.DrawLines(pen, AcceptPoints)
                         Case ButtonGlyph.Reject, ButtonGlyph.Close
                             canvas.DrawLine(pen, 3, 3, 13, 13)
                             canvas.DrawLine(pen, 13, 3, 3, 13)
                         Case ButtonGlyph.Previous
-                            canvas.DrawLines(pen, {New Point(10, 3), New Point(5, 8), New Point(10, 13)})
+                            canvas.DrawLines(pen, PreviousPoints)
                         Case ButtonGlyph.PreviousImage
                             canvas.DrawLine(pen, 2, 3, 2, 13)
-                            canvas.DrawLines(pen, {New Point(12, 3), New Point(6, 8), New Point(12, 13)})
+                            canvas.DrawLines(pen, PreviousImagePoints)
                         Case ButtonGlyph.NextImage
                             canvas.DrawLine(pen, 14, 3, 14, 13)
-                            canvas.DrawLines(pen, {New Point(4, 3), New Point(10, 8), New Point(4, 13)})
+                            canvas.DrawLines(pen, NextImagePoints)
                         Case ButtonGlyph.Undo
-                            canvas.DrawLines(pen, {New Point(6, 2), New Point(2, 6), New Point(6, 10)})
+                            canvas.DrawLines(pen, UndoPoints)
                             canvas.DrawArc(pen, 2, 6, 12, 8, 270, 180)
                     End Select
                 End Using

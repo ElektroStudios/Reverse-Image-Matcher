@@ -88,13 +88,13 @@ Namespace Matching
         End Sub
         ''' <summary>Returns the highest-ranked candidates from the current original index.</summary>
         ''' <param name="query">Query image features.</param>
-        ''' <param name="topK">Maximum number of candidates.</param>
+        ''' <param name="candidateLimit">Maximum number of candidates.</param>
         ''' <param name="token">Token used to cancel matching.</param>
         ''' <returns>Ranked list of original matches.</returns>
         ''' <exception cref="ArgumentNullException">A required reference argument is Nothing.</exception>
-        Public Function Match(query As ImageFeatures, topK As Integer, token As CancellationToken) As List(Of MatchCandidate)
+        Public Function Match(query As ImageFeatures, candidateLimit As Integer, token As CancellationToken) As List(Of MatchCandidate)
             ArgumentNullException.ThrowIfNull(query)
-            Return ImageMatcher.Find(query, Me.originals, topK, token)
+            Return ImageMatcher.Find(query, Me.originals, candidateLimit, token)
         End Function
         ''' <summary>Disposes the owned feature extractor and persistent store.</summary>
         Public Sub Dispose() Implements IDisposable.Dispose
