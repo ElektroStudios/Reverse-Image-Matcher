@@ -39,7 +39,14 @@ if (Test-Path -LiteralPath $model) {
         if (-not $curl) {
             throw 'curl.exe was not found in PATH. Install curl and rerun Download-ModelAndBuild.ps1.'
         }
-        & $curl.Source --fail --location --retry 3 --connect-timeout 30 --output $temp $url
+        # Windows PowerShell CI hosts can treat native stderr as a terminating error.
+        # The response body goes directly to $temp, so stdout can carry curl diagnostics.
+        $curlArguments = @('--fail', '--location', '--retry', '3', '--connect-timeout', '30', '--stderr', '-')
+        if ($NoPause) {
+            $curlArguments += @('--silent', '--show-error')
+        }
+        $curlArguments += @('--output', $temp, $url)
+        & $curl.Source @curlArguments
         $curlExitCode = $LASTEXITCODE
         if ($curlExitCode -ne 0) {
             throw "Model download failed (curl exit code $curlExitCode)."
