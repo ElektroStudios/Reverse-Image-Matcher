@@ -60,18 +60,20 @@ sqlite
 
 **Reverse Image Matcher** is a Windows desktop application that helps identify the original images behind edited, resized, restyled, AI-generated or otherwise visually related images in local collections.
 
-Unlike an online reverse image search engine, it compares two folders on your own computer. It uses DINOv2 neural feature extraction and spatial composition matching to rank possible originals, even when the filenames, resolutions or visual styles differ. You review the results side by side and decide which matches to accept.
+Unlike an online reverse image search engine, it compares two folders on your own computer. It uses [DINOv2](https://github.com/facebookresearch/dinov2) neural feature extraction and spatial composition matching to rank possible originals, even when the filenames, resolutions or visual styles differ. You review the results side by side and decide which matches to accept.
 
 The application can rename an unidentified image using its confirmed original's filename and a numeric suffix. It preserves the unidentified image's extension and contents, and never renames or edits the original reference image.
 
 ## 💡 Motivation
 
-When a collection contains many edited or transformed images, the connection to their original files can be lost. Identical-file hashes and filename searches cannot reliably identify visually related images after substantial changes in appearance.
+I originally developed this application to organize my collection of AI-generated wallpapers. I use AI image editing tools to turn illustrated wallpapers into realistic, photographic versions while trying to preserve their original composition.
 
-The motivation behind this project is to make that tedious comparison process practical: let a neural model narrow down the possibilities, while keeping the final decision in the user's hands.
+The resulting images are often downloaded with filenames that bear no relation to the original files. After generating a large number of images, finding the corresponding originals and renaming each derivative manually becomes a tedious task.
+
+I wanted to automate as much of that process as possible while still being able to review each suggested match myself.
 
 ##### ⚡ The Real Question
-###### How can we identify the original image behind a visually modified image when its filename and pixel data are no longer reliable clues?
+###### How can I automatically identify the original wallpaper behind an AI-generated version and recover its filename?
 
 ## 🖼️ Screenshots
 
@@ -111,15 +113,20 @@ Screenshots will be added when available.
 
 - Microsoft Windows x64 with support for .NET 10 Windows Desktop Runtime.
 - [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for framework-dependent builds.
-- DINOv2 Small ONNX model (`dinov2-small.onnx`, approximately 89 MB).
+- [DINOv2 Small ONNX model](https://huggingface.co/onnx-community/dinov2-small-ONNX) (`dinov2-small.onnx`, approximately 89 MB).
 - A DirectML-compatible GPU and driver are optional; CPU inference is supported.
 - To build from source: .NET 10 SDK, Visual Studio with the .NET desktop development workload (optional for command-line builds), PowerShell and `curl.exe`.
 
 ## 🚀 Getting Started
 
-### Run a prebuilt version
+1. Navigate to the **[Releases page](https://github.com/ElektroStudios/Reverse-Image-Matcher/releases/latest)**.
+2. Download the latest `.zip` archive or the `.exe` setup installer, depending on your preference.
+3. If you downloaded the `.zip` archive, extract its contents to your preferred directory.
+   <br> 
+   If you downloaded the `.exe` file, run it and follow the installation wizard.
+4. Run the executable file to launch the application.
 
-When a prebuilt version is available, download it from the **[Releases page](https://github.com/ElektroStudios/Reverse-Image-Matcher/releases/latest)**, extract it, install the .NET 10 Desktop Runtime if necessary and run `ReverseImageMatcher.exe`. Make sure the model is available in the `models` subdirectory next to the executable, or select its location in the application. AppVeyor build artifacts include the downloader but not the model weights; run `.\Download-ModelAndBuild.ps1 -SkipBuild` in the extracted directory before opening the application.
+If the model is not included, run `.\Download-ModelAndBuild.ps1 -SkipBuild` before launching the application.
 
 ### Build from source
 
@@ -138,14 +145,6 @@ To download or verify only the model:
 .\Download-ModelAndBuild.ps1 -SkipBuild
 ```
 
-Use `-NoPause` when running the script in an unattended environment. Alternatively, open `Source/ReverseImageMatcher.slnx` in Visual Studio and select `ReverseImageMatcher.WinForms` as the startup project. From the `Source` directory, the equivalent build and test commands are:
-
-```powershell
-dotnet build .\ReverseImageMatcher.slnx -c Release
-$env:REVERSE_IMAGE_MATCHER_TEST_MODEL = (Resolve-Path .\models\dinov2-small.onnx).Path
-dotnet test .\ReverseImageMatcher.slnx -c Release --no-build
-```
-
 ### Find and review matches
 
 1. Select the **Original image folder** containing your reference images.
@@ -162,15 +161,6 @@ For example, confirming `landscape.png` as the original of `edited.jpg` may rena
 Application data is stored in `%LOCALAPPDATA%\Reverse Image Matcher`, including `index.sqlite3`, `activity.log` and database backups. The application processes images locally. Previously accepted images are excluded from later reviews when their recorded identity still matches; cached features are reused when valid. The model and local database are not tracked in Git.
 
 Earlier development versions' data folders are migrated when only one populated folder exists. Conflicting populated folders require manual resolution; independent journals are never silently merged. Back up important data before resetting the database or migrating from an older version.
-
-### Project structure
-
-| Project | Purpose |
-| :--- | :--- |
-| `ReverseImageMatcher.Core` | Image decoding, neural inference, matching, indexing, file identity, safe renames and SQLite. |
-| `ReverseImageMatcher.WinForms` | Windows desktop UI, previews and review lifecycle. |
-| `ReverseImageMatcher.Tests` | Core xUnit regression tests. |
-| `ReverseImageMatcher.WinForms.Tests` | Windows Forms regression tests. |
 
 ## 🔄 Change Log
 
