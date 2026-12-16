@@ -73,18 +73,25 @@ The resulting images are often downloaded with filenames that bear no relation t
 I wanted to automate as much of that process as possible while still being able to review each suggested match myself.
 
 ##### ⚡ The Real Question
-###### How can I automatically identify the original wallpaper behind an AI-generated version and recover its filename?
+
+###### Why waste hours manually searching for original images and renaming files when Reverse Image Matcher can do most of the work for you?
 
 ## 🖼️ Screenshots
 
-<!-- Add the actual application screenshot to Images/screenshot.png, then uncomment the following line. -->
-<!-- ![screenshot](/Images/screenshot.png) -->
+_These screenshots may show an earlier version of the application._
 
-Screenshots will be added when available.
+<p align="center">
+  <a href="Images/screenshot_01.png"><img src="Images/screenshot_01.png" width="48%" alt="Screenshot 1"></a>
+  <a href="Images/screenshot_02.png"><img src="Images/screenshot_02.png" width="48%" alt="Screenshot 2"></a>
+  <a href="Images/screenshot_03.png"><img src="Images/screenshot_03.png" width="48%" alt="Screenshot 3"></a>
+  <a href="Images/screenshot_04.png"><img src="Images/screenshot_04.png" width="48%" alt="Screenshot 4"></a>
+</p>
 
-## 🎦 Videos
+## 🎦 Demo
 
-<!-- Add a real demo video here when available. -->
+<p align="center">
+  <img src="Images/demo.gif" width="98%" alt="Reverse Image Matcher demonstration">
+</p>
 
 ## 🤖 Features
 
