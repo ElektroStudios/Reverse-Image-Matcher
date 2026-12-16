@@ -39,20 +39,48 @@ if (Test-Path -LiteralPath $model) {
         if (-not $curl) {
             throw 'curl.exe was not found in PATH. Install curl and rerun Download-ModelAndBuild.ps1.'
         }
-        # Windows PowerShell CI hosts can treat native stderr as a terminating error.
-        # The response body goes directly to $temp, so stdout can carry curl diagnostics.
-        $curlArguments = @('--fail', '--location', '--retry', '3', '--connect-timeout', '30', '--stderr', '-')
+        # Do not let PowerShell's native-command adapter interpret curl stderr
+        # as ErrorRecords (AppVeyor uses Windows PowerShell with Stop enabled).
+        # Disable curlrc to make the download options reproducible in CI.
+        $curlArguments = @('--disable', '--fail', '--location', '--retry', '3', '--connect-timeout', '30')
         if ($NoPause) {
             $curlArguments += @('--silent', '--show-error')
         }
-        $curlArguments += @('--output', $temp, $url)
-        & $curl.Source @curlArguments
-        $curlExitCode = $LASTEXITCODE
+        # .NET Framework ProcessStartInfo uses an argument string, not ArgumentList.
+        # The quoted output path ends in .part, so no trailing slash escaping is needed.
+        $curlArguments += @('--output', ('"{0}"' -f $temp), ('"{0}"' -f $url))
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $curl.Source
+        $startInfo.Arguments = $curlArguments -join ' '
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+
+        Write-Host "Using curl: $($startInfo.FileName)"
+        $process = New-Object System.Diagnostics.Process
+        try {
+            $process.StartInfo = $startInfo
+            if (-not $process.Start()) { throw 'Could not start curl.exe.' }
+            # Drain stdout concurrently to avoid a pipe deadlock. Read stderr as
+            # ordinary text, retaining live progress during interactive downloads.
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            while ($null -ne ($line = $process.StandardError.ReadLine())) {
+                if (-not [string]::IsNullOrWhiteSpace($line)) { Write-Host $line }
+            }
+            $process.WaitForExit()
+            $stdout = $stdoutTask.GetAwaiter().GetResult()
+            if (-not [string]::IsNullOrWhiteSpace($stdout)) { Write-Host $stdout }
+            $curlExitCode = $process.ExitCode
+        } finally {
+            $process.Dispose()
+        }
         if ($curlExitCode -ne 0) {
-            throw "Model download failed (curl exit code $curlExitCode)."
+            throw "Model download failed (curl exit code $curlExitCode). See the curl diagnostics above."
         }
         if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $expected) { throw 'Model SHA-256 mismatch.' }
         Move-Item -LiteralPath $temp -Destination $model
+        Write-Host 'Model downloaded and SHA-256 verified.' -ForegroundColor Green
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
     }
