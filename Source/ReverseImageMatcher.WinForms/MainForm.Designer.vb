@@ -118,7 +118,7 @@ Partial Public Class MainForm
         Me.Text = ApplicationDataPaths.ProductName
         Me.Icon = ApplicationIcon.SharedIcon
         Me.StartPosition = FormStartPosition.CenterScreen
-        Me.WindowState = FormWindowState.Maximized
+        Me.WindowState = FormWindowState.Normal
         Me.KeyPreview = True
 
         ' Only the preview row expands vertically. Never measure a nested Fill panel
