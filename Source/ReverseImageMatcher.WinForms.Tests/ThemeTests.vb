@@ -282,10 +282,9 @@ Public NotInheritable Class ThemeTests
                        Application.DoEvents()
                        Assert.Equal(designViewport, form.ClientSize)
                        AssertCompactLayout(form)
-                       AssertLogRowHeight(form, 176)
+                       AssertLogRowHeight(form, 92)
+                       Assert.InRange(form.txtLog.Parent.Height, DarkTheme.Scale(form, 92) - 2, DarkTheme.Scale(form, 92) + 2)
                        AssertPreviewFillsAvailableSpace(form)
-                       Dim designVisibleLines As Integer = (form.txtLog.Height - DarkTheme.Scale(form, 10)) \ (form.txtLog.Font.Height + DarkTheme.Scale(form, 3))
-                       Assert.True(designVisibleLines >= 2, $"Default-size log shows only {designVisibleLines} complete lines; client={form.ClientSize}, log={form.txtLog.Height}.")
                        form.ClientSize = viewport
                        Application.DoEvents()
                        Assert.Equal(viewport, form.ClientSize)
@@ -326,9 +325,8 @@ Public NotInheritable Class ThemeTests
                        Assert.Equal(0, form.txtLog.RetainedLineCount)
                        Dim initialHeight As Integer = form.picOriginal.Height
                        Dim initialLogHeight As Integer = form.txtLog.Height
-                       AssertLogRowHeight(form, 176)
-                       Dim visibleLines As Integer = (initialLogHeight - DarkTheme.Scale(form, 10)) \ (form.txtLog.Font.Height + DarkTheme.Scale(form, 3))
-                       Assert.True(visibleLines >= 2, $"Initial log shows only {visibleLines} complete lines; client={form.ClientSize}, log={initialLogHeight}.")
+                       AssertLogRowHeight(form, 92)
+                       Assert.InRange(form.txtLog.Parent.Height, DarkTheme.Scale(form, 92) - 2, DarkTheme.Scale(form, 92) + 2)
                        Assert.Equal(form.lblOriginal.Bounds.Left, form.optionsPanel.GetControlFromPosition(0, 0).Bounds.Left)
                        Assert.Equal(form.lblOriginal.Bounds.Right, form.optionsPanel.GetControlFromPosition(0, 0).Bounds.Right)
                        Assert.Equal(form.lblGenerated.Bounds.Left, form.optionsPanel.GetControlFromPosition(1, 0).Bounds.Left)
@@ -352,33 +350,38 @@ Public NotInheritable Class ThemeTests
                        Assert.True(form.txtLog.Visible)
                        Assert.True(form.logSplitter.Visible)
                        Assert.InRange(form.picOriginal.Height, initialHeight - 2, initialHeight + 2)
-                       ' The available log capacity may already be exhausted at the
-                       ' initial height. First shrink the log to its supported minimum,
-                       ' then expand it. Both directions must change the preview size.
-                       form.ResizeActivityLog(DarkTheme.Scale(form, 92))
+                       ' The log starts at its minimum. A smaller request must not shrink it.
+                       form.ResizeActivityLog(0)
                        Application.DoEvents()
                        AssertLogRowHeight(form, 92)
                        AssertPreviewFillsAvailableSpace(form)
-                       Dim reducedLogHeight As Integer = form.txtLog.Height
-                       Dim enlargedPreviewHeight As Integer = form.picOriginal.Height
-                       Assert.True(reducedLogHeight < initialLogHeight,
-                           $"Log did not shrink: initial={initialLogHeight}, reduced={reducedLogHeight}, client={form.ClientSize}.")
-                       Assert.True(enlargedPreviewHeight > initialHeight,
-                           $"Preview did not grow: initial={initialHeight}, enlarged={enlargedPreviewHeight}, client={form.ClientSize}.")
+                       Assert.InRange(form.txtLog.Height, initialLogHeight - 2, initialLogHeight + 2)
+                       Assert.InRange(form.picOriginal.Height, initialHeight - 2, initialHeight + 2)
+
+                       ' Expanding the log reduces the preview; hiding/showing restores the chosen height.
                        form.ResizeActivityLog(DarkTheme.Scale(form, 220))
                        Application.DoEvents()
                        Dim resizedLogHeight As Integer = form.txtLog.Height
                        AssertLogRowHeight(form, 220)
                        AssertPreviewFillsAvailableSpace(form)
-                       Assert.True(resizedLogHeight > reducedLogHeight,
-                           $"Log did not grow: reduced={reducedLogHeight}, resized={resizedLogHeight}, client={form.ClientSize}.")
-                       Assert.True(form.picOriginal.Height < enlargedPreviewHeight,
-                           $"Preview did not shrink: enlarged={enlargedPreviewHeight}, resized={form.picOriginal.Height}, client={form.ClientSize}.")
+                       Assert.True(resizedLogHeight > initialLogHeight,
+                           $"Log did not grow: initial={initialLogHeight}, resized={resizedLogHeight}, client={form.ClientSize}.")
+                       Assert.True(form.picOriginal.Height < initialHeight,
+                           $"Preview did not shrink: initial={initialHeight}, resized={form.picOriginal.Height}, client={form.ClientSize}.")
                        form.btnToggleLog.PerformClick()
                        Application.DoEvents()
                        form.btnToggleLog.PerformClick()
                        Application.DoEvents()
+                       AssertLogRowHeight(form, 220)
                        Assert.InRange(form.txtLog.Height, resizedLogHeight - 2, resizedLogHeight + 2)
+
+                       ' Returning to the minimum gives the preview its original space again.
+                       form.ResizeActivityLog(DarkTheme.Scale(form, 92))
+                       Application.DoEvents()
+                       AssertLogRowHeight(form, 92)
+                       AssertPreviewFillsAvailableSpace(form)
+                       Assert.InRange(form.txtLog.Height, initialLogHeight - 2, initialLogHeight + 2)
+                       Assert.InRange(form.picOriginal.Height, initialHeight - 2, initialHeight + 2)
                        form.ResizeActivityLog(DarkTheme.Scale(form, 10000))
                        Application.DoEvents()
                        AssertLogRowHeight(form, 10000)
@@ -387,14 +390,14 @@ Public NotInheritable Class ThemeTests
                        Application.DoEvents()
                        ' Request the default at the minimum viewport itself, because a
                        ' resize request persists its clamped height at the current size.
-                       form.ResizeActivityLog(DarkTheme.Scale(form, 176))
+                       form.ResizeActivityLog(DarkTheme.Scale(form, 92))
                        Application.DoEvents()
                        AssertCompactLayout(form)
                        Assert.True(form.picOriginal.Height > 0)
                        ' At the real minimum size the log is allowed to be clamped to
                        ' preserve the preview. Check its allocated height, not the
                        ' desktop-dependent number of lines.
-                       AssertLogRowHeight(form, 176)
+                       AssertLogRowHeight(form, 92)
                    End Using
                End Sub)
     End Sub
@@ -410,7 +413,7 @@ Public NotInheritable Class ThemeTests
                        Application.DoEvents()
                        Dim reviewLayout As DarkReviewLayout = Assert.IsType(Of DarkReviewLayout)(form.logSplitter.Parent)
                        Dim previousHeight As Integer = form.txtLog.Height
-                       For Each height As Integer In New Integer() {180, 220, 260, 180, 176}
+                       For Each height As Integer In New Integer() {180, 220, 260, 180, 92}
                            form.ResizeActivityLog(DarkTheme.Scale(form, height))
                            Assert.True(form.picOriginal.Height > 0)
                            Assert.True(form.picGenerated.Height > 0)
@@ -1072,10 +1075,10 @@ Public NotInheritable Class ThemeTests
     ''' <param name="form">Main form whose layout is being measured.</param>
     ''' <param name="requestedLogicalHeight">Requested log row height in 96-DPI pixels.</param>
     Private Shared Sub AssertLogRowHeight(form As Global.ReverseImageMatcher.WinForms.MainForm, requestedLogicalHeight As Integer)
-        Dim logTable As TableLayoutPanel = DirectCast(form.txtLog.Parent, TableLayoutPanel)
-        Dim root As TableLayoutPanel = DirectCast(logTable.Parent, TableLayoutPanel)
+        Dim logPanel As Panel = Assert.IsType(Of Panel)(form.txtLog.Parent)
+        Dim root As TableLayoutPanel = DirectCast(logPanel.Parent, TableLayoutPanel)
         Dim imageTable As TableLayoutPanel = DirectCast(form.picOriginal.Parent, TableLayoutPanel)
-        Dim logRow As Integer = root.GetRow(logTable)
+        Dim logRow As Integer = root.GetRow(logPanel)
         Dim imageRow As Integer = root.GetRow(imageTable)
         Dim rows As Integer() = root.GetRowHeights()
         Dim fixedHeight As Integer = root.Padding.Vertical
@@ -1086,9 +1089,24 @@ Public NotInheritable Class ThemeTests
         Dim expected As Integer = Math.Min(DarkTheme.Scale(form, requestedLogicalHeight), capacity)
         Assert.True(Math.Abs(rows(logRow) - expected) <= 2,
             $"Log row={rows(logRow)}, expected={expected}, capacity={capacity}, client={form.ClientSize}, rows={String.Join(",", rows)}.")
-        Dim logRows As Integer() = logTable.GetRowHeights()
-        Dim expectedContent As Integer = Math.Max(0, logTable.ClientSize.Height - logTable.Padding.Vertical - logRows(0) - form.txtLog.Margin.Vertical)
-        Assert.InRange(form.txtLog.Height, Math.Max(0, expectedContent - 2), expectedContent + 2)
+        ' Validate the actual panel bounds as well as the outer table allocation.
+        Dim expectedPanelHeight As Integer = Math.Max(0, rows(logRow) - logPanel.Margin.Vertical)
+        Assert.True(Math.Abs(logPanel.Height - expectedPanelHeight) <= 2,
+            $"Log panel={logPanel.Height}, allocated row={rows(logRow)}, margin={logPanel.Margin.Vertical}, client={form.ClientSize}.")
+        Dim header As Control = form.btnClearLog.Parent.Parent
+        Assert.Same(logPanel, header.Parent)
+        Assert.Equal(DockStyle.Top, header.Dock)
+        Assert.Equal(DockStyle.Fill, form.txtLog.Dock)
+        Assert.Equal(logPanel.DisplayRectangle.Top, header.Top)
+        Assert.Equal(header.Bottom, form.txtLog.Top)
+        Dim expectedContent As Integer = Math.Max(0, logPanel.DisplayRectangle.Height - header.Height)
+        Assert.True(Math.Abs(form.txtLog.Height - expectedContent) <= 2,
+            $"Log content={form.txtLog.Height}, expected={expectedContent}, panel={logPanel.Height}, header={header.Height}, client={form.ClientSize}.")
+        Assert.Equal(logPanel.DisplayRectangle.Bottom, form.txtLog.Bottom)
+        For Each child As Control In New Control() {form.chkLogAutoScroll, form.btnClearLog}
+            Assert.True(child.Parent.ClientRectangle.Contains(child.Bounds), $"Log toolbar control is clipped: {child.Text}.")
+        Next
+        Assert.True(header.ClientRectangle.Contains(form.btnClearLog.Parent.Bounds), "Log toolbar is clipped by its header.")
     End Sub
 
     Private Shared Sub AssertPreviewFillsAvailableSpace(form As Global.ReverseImageMatcher.WinForms.MainForm)

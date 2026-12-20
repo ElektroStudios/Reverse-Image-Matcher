@@ -50,11 +50,11 @@ Partial Public Class MainForm
     Friend helpTips As ToolTip
     Friend btnToggleSetup As DarkButton
     Friend btnToggleLog As DarkButton
-    Private logPanel As DarkTable
+    Private logPanel As Panel
     Private logHeader As DarkTable
     Private logActions As DarkFlow
     Friend logSplitter As DarkLogSplitter
-    Private preferredLogHeight As Integer = ActivityLogHeight
+    Private preferredLogHeight As Integer = MinimumLogHeight
     Private logDragStartY As Integer
     Private logDragStartHeight As Integer
     Private logDragPendingHeight As Integer
@@ -71,8 +71,6 @@ Partial Public Class MainForm
     Private Const PathsHeight As Integer = PathRowHeight * 3 + 4
     Private Const SettingsHeight As Integer = 96
     Private Const ToolbarHeight As Integer = 48
-    ' Reserve enough space for the log header and at least four complete log lines.
-    Private Const ActivityLogHeight As Integer = 176
     Private Const MinimumLogHeight As Integer = 92
     Private Const MinimumPreviewRowHeight As Integer = 190
     Private Const LogSplitterHeight As Integer = 8
@@ -134,7 +132,7 @@ Partial Public Class MainForm
         Me.rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, ToolbarHeight))
         Me.rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, 38))
         Me.rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, LogSplitterHeight))
-        Me.rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, ActivityLogHeight))
+        Me.rootLayout.RowStyles.Add(New RowStyle(SizeType.Absolute, MinimumLogHeight))
         Me.rootLayout.SuspendLayout()
 
         Me.config = New DarkTable With {.Dock = DockStyle.Fill, .AutoSize = False, .ColumnCount = 4, .RowCount = 3, .Margin = New Padding(0, 0, 0, 4)}
@@ -232,11 +230,10 @@ Partial Public Class MainForm
         AddHandler Me.logSplitter.MouseUp, AddressOf Me.LogSplitterMouseUp
         AddHandler Me.logSplitter.MouseCaptureChanged, AddressOf Me.LogSplitterCaptureChanged
         AddHandler Me.logSplitter.KeyDown, AddressOf Me.LogSplitterKeyDown
-        Me.logPanel = New DarkTable With {.Dock = DockStyle.Fill, .AutoSize = False, .ColumnCount = 1, .RowCount = 2}
-        Me.logPanel.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-        Me.logPanel.RowStyles.Add(New RowStyle(SizeType.Absolute, 30))
-        Me.logPanel.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        Me.logHeader = New DarkTable With {.Dock = DockStyle.Fill, .AutoSize = False, .ColumnCount = 2, .RowCount = 1, .BackColor = DarkTheme.Surface, .Margin = System.Windows.Forms.Padding.Empty}
+        ' A docked panel gives the log the remaining height directly, without a
+        ' second table performing its own percentage-based vertical allocation.
+        Me.logPanel = New Panel With {.Dock = DockStyle.Fill, .AutoSize = False, .BackColor = DarkTheme.Window, .Margin = System.Windows.Forms.Padding.Empty, .TabStop = False}
+        Me.logHeader = New DarkTable With {.Dock = DockStyle.Top, .Height = 30, .AutoSize = False, .ColumnCount = 2, .RowCount = 1, .BackColor = DarkTheme.Surface, .Margin = System.Windows.Forms.Padding.Empty}
         Me.logHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
         Me.logHeader.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
         Me.logHeader.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
@@ -246,9 +243,10 @@ Partial Public Class MainForm
         Me.btnClearLog = New DarkButton With {.Text = "Clear log", .Glyph = ButtonGlyph.ClearLog, .Padding = New Padding(8, 2, 8, 2), .Margin = New Padding(3, 1, 3, 1), .TabIndex = 1}
         Me.logActions.Controls.AddRange(New Control() {Me.chkLogAutoScroll, Me.btnClearLog})
         Me.logHeader.Controls.Add(Me.logActions, 1, 0)
-        Me.logPanel.Controls.Add(Me.logHeader, 0, 0)
         Me.txtLog = New DarkLog With {.Dock = DockStyle.Fill, .Margin = System.Windows.Forms.Padding.Empty}
-        Me.logPanel.Controls.Add(Me.txtLog, 0, 1)
+        ' Docking is processed in reverse z-order: reserve the header first.
+        Me.logPanel.Controls.Add(Me.txtLog)
+        Me.logPanel.Controls.Add(Me.logHeader)
         Me.rootLayout.Controls.Add(Me.config, 0, 0)
         Me.rootLayout.Controls.Add(Me.optionsPanel, 0, 1)
         Me.rootLayout.Controls.Add(scanCommands, 0, 2)
@@ -265,6 +263,7 @@ Partial Public Class MainForm
         SetTabOrder(gpuSettings, searchSettings)
         SetTabOrder(Me.lblOriginal, Me.lblGenerated, Me.picOriginal, Me.picGenerated)
         SetTabOrder(Me.lblStatus, Me.bar)
+        Me.logHeader.TabIndex = 0
         Me.txtLog.TabIndex = 1
         Me.InitializeHelp()
         Me.AutoScaleDimensions = New SizeF(96, 96)
@@ -308,6 +307,15 @@ Partial Public Class MainForm
                 Dim height As Integer = Math.Max(DarkTheme.Scale(Me, ToolbarHeight), requiredHeight)
                 If Math.Abs(Me.rootLayout.RowStyles(rowIndex).Height - height) > 0.5F Then Me.rootLayout.RowStyles(rowIndex).Height = height
             Next
+            ' Measure the actual toolbar controls at the current font and DPI.
+            ' The log header must not take more than this required height.
+            Dim headerHeight As Integer = 0
+            For Each child As Control In Me.logActions.Controls
+                headerHeight = Math.Max(headerHeight, child.GetPreferredSize(System.Drawing.Size.Empty).Height + child.Margin.Vertical)
+            Next
+            headerHeight += Me.logActions.Padding.Vertical + Me.logActions.Margin.Vertical
+            headerHeight = Math.Max(DarkTheme.Scale(Me, 30), headerHeight)
+            If Me.logHeader.Height <> headerHeight Then Me.logHeader.Height = headerHeight
         Finally
             Me.adjustingToolbars = False
         End Try
