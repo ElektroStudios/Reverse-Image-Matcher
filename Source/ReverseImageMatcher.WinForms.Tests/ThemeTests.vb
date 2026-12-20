@@ -282,8 +282,10 @@ Public NotInheritable Class ThemeTests
                        Application.DoEvents()
                        Assert.Equal(designViewport, form.ClientSize)
                        AssertCompactLayout(form)
-                       AssertLogRowHeight(form, 144)
+                       AssertLogRowHeight(form, 176)
                        AssertPreviewFillsAvailableSpace(form)
+                       Dim designVisibleLines As Integer = (form.txtLog.Height - DarkTheme.Scale(form, 10)) \ (form.txtLog.Font.Height + DarkTheme.Scale(form, 3))
+                       Assert.True(designVisibleLines >= 4, $"Default-size log shows only {designVisibleLines} complete lines; client={form.ClientSize}, log={form.txtLog.Height}.")
                        form.ClientSize = viewport
                        Application.DoEvents()
                        Assert.Equal(viewport, form.ClientSize)
@@ -324,7 +326,7 @@ Public NotInheritable Class ThemeTests
                        Assert.Equal(0, form.txtLog.RetainedLineCount)
                        Dim initialHeight As Integer = form.picOriginal.Height
                        Dim initialLogHeight As Integer = form.txtLog.Height
-                       AssertLogRowHeight(form, 144)
+                       AssertLogRowHeight(form, 176)
                        Dim visibleLines As Integer = (initialLogHeight - DarkTheme.Scale(form, 10)) \ (form.txtLog.Font.Height + DarkTheme.Scale(form, 3))
                        Assert.True(visibleLines >= 4, $"Initial log shows only {visibleLines} complete lines; client={form.ClientSize}, log={initialLogHeight}.")
                        Assert.Equal(form.lblOriginal.Bounds.Left, form.optionsPanel.GetControlFromPosition(0, 0).Bounds.Left)
@@ -385,14 +387,14 @@ Public NotInheritable Class ThemeTests
                        Application.DoEvents()
                        ' Request the default at the minimum viewport itself, because a
                        ' resize request persists its clamped height at the current size.
-                       form.ResizeActivityLog(DarkTheme.Scale(form, 144))
+                       form.ResizeActivityLog(DarkTheme.Scale(form, 176))
                        Application.DoEvents()
                        AssertCompactLayout(form)
                        Assert.True(form.picOriginal.Height > 0)
                        ' At the real minimum size the log is allowed to be clamped to
                        ' preserve the preview. Check its allocated height, not the
                        ' desktop-dependent number of lines.
-                       AssertLogRowHeight(form, 144)
+                       AssertLogRowHeight(form, 176)
                    End Using
                End Sub)
     End Sub
@@ -408,7 +410,7 @@ Public NotInheritable Class ThemeTests
                        Application.DoEvents()
                        Dim reviewLayout As DarkReviewLayout = Assert.IsType(Of DarkReviewLayout)(form.logSplitter.Parent)
                        Dim previousHeight As Integer = form.txtLog.Height
-                       For Each height As Integer In New Integer() {180, 220, 260, 180, 144}
+                       For Each height As Integer In New Integer() {180, 220, 260, 180, 176}
                            form.ResizeActivityLog(DarkTheme.Scale(form, height))
                            Assert.True(form.picOriginal.Height > 0)
                            Assert.True(form.picGenerated.Height > 0)

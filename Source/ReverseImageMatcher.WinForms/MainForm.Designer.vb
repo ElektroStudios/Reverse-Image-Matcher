@@ -71,7 +71,8 @@ Partial Public Class MainForm
     Private Const PathsHeight As Integer = PathRowHeight * 3 + 4
     Private Const SettingsHeight As Integer = 96
     Private Const ToolbarHeight As Integer = 48
-    Private Const ActivityLogHeight As Integer = 144
+    ' Reserve enough space for the log header and at least four complete log lines.
+    Private Const ActivityLogHeight As Integer = 176
     Private Const MinimumLogHeight As Integer = 92
     Private Const MinimumPreviewRowHeight As Integer = 190
     Private Const LogSplitterHeight As Integer = 8
