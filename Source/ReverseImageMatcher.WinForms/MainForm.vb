@@ -2,9 +2,11 @@ Option Strict On
 Option Explicit On
 Option Infer Off
 
+Imports System.ComponentModel
 Imports System.Diagnostics
 Imports System.Drawing
 Imports System.IO
+Imports System.Runtime.InteropServices
 Imports System.Text
 Imports System.Threading
 Imports System.Threading.Tasks
@@ -52,6 +54,18 @@ Partial Public Class MainForm
     Private refreshRequested As Boolean
     Private generatedPreviewBounds As Size
     Private originalPreviewBounds As Size
+
+    ''' <summary>Represents a problem that can be explained directly to the user.</summary>
+    Private NotInheritable Class UserFacingException
+        Inherits Exception
+
+        ''' <summary>Initializes a user-facing error with an optional underlying cause.</summary>
+        ''' <param name="message">The readable explanation to display and log.</param>
+        ''' <param name="innerException">The underlying error, when available.</param>
+        Public Sub New(message As String, Optional innerException As Exception = Nothing)
+            MyBase.New(message, innerException)
+        End Sub
+    End Class
 
     Private NotInheritable Class SessionRename
         ''' <summary>Creates an immutable reference to a accepted match in this session.</summary>
@@ -106,6 +120,9 @@ Partial Public Class MainForm
         AddHandler Me.picGenerated.SizeChanged, AddressOf Me.PreviewSizeChanged
         AddHandler Me.picOriginal.MouseDoubleClick, AddressOf Me.OpenPreviewFile
         AddHandler Me.picGenerated.MouseDoubleClick, AddressOf Me.OpenPreviewFile
+        Me.ConfigurePreviewContextMenus()
+        AddHandler Me.chkLogAutoScroll.CheckedChanged, AddressOf Me.LogAutoScrollChanged
+        AddHandler Me.btnClearLog.Click, AddressOf Me.ClearActivityLog
         Me.txtOriginals.Text = "C:\Windows\Web\Wallpaper\Windows\Fantasy (Girls)"
         Me.txtGenerated.Text = "C:\Users\Administrador\Downloads\Wallpapers\walls"
         Me.txtModel.Text = Path.Combine(AppContext.BaseDirectory, "models", "dinov2-small.onnx")
@@ -192,6 +209,8 @@ Partial Public Class MainForm
         End Try
     End Sub
 
+    ''' <summary>Writes a timestamped message to the persistent and visible activity logs.</summary>
+    ''' <param name="message">The message to record.</param>
     Private Sub Log(message As String)
         Dim line As String = Date.Now.ToString("HH:mm:ss") & "  " & message
         SyncLock Me.logLock
@@ -211,8 +230,24 @@ Partial Public Class MainForm
             Me.AppendLog(line)
         End If
     End Sub
+    ''' <summary>Appends a message to the visible activity log using its current auto-scroll setting.</summary>
+    ''' <param name="line">The timestamped message to display.</param>
     Private Sub AppendLog(line As String)
-        If Not Me.resetInProgress Then Me.txtLog.AppendLine(line)
+        If Not Me.resetInProgress Then Me.txtLog.AppendLine(line, Me.chkLogAutoScroll.Checked)
+    End Sub
+
+    ''' <summary>Moves the visible activity log to its newest message when auto-scroll is enabled.</summary>
+    ''' <param name="sender">The auto-scroll checkbox.</param>
+    ''' <param name="e">The checkbox change event arguments.</param>
+    Private Sub LogAutoScrollChanged(sender As Object, e As EventArgs)
+        If Me.chkLogAutoScroll.Checked Then Me.txtLog.ScrollToLatest()
+    End Sub
+
+    ''' <summary>Clears the visible activity log without deleting its persistent history.</summary>
+    ''' <param name="sender">The clear-log button.</param>
+    ''' <param name="e">The button click event arguments.</param>
+    Private Sub ClearActivityLog(sender As Object, e As EventArgs)
+        Me.txtLog.ClearLog()
     End Sub
     Private Sub ShowProgress(done As Integer, total As Integer, message As String)
         If Me.IsDisposed OrElse Not Me.IsHandleCreated Then Return
@@ -358,6 +393,8 @@ Partial Public Class MainForm
         If old IsNot Nothing AndAlso old IsNot value Then old.Dispose()
     End Sub
 
+    ''' <summary>Updates preview guidance and interaction feedback for the image currently displayed.</summary>
+    ''' <param name="picture">The preview being updated.</param>
     Private Sub UpdatePreviewHelp(picture As DarkPictureBox)
         Dim message As String = If(picture Is Me.picOriginal,
             "The suggested original image will appear here. The original file is never renamed.",
@@ -368,7 +405,7 @@ Partial Public Class MainForm
         Else
             Me.helpTips.Hide(picture)
             Me.helpTips.SetToolTip(picture, String.Empty)
-            picture.AccessibleDescription = "Double-click to open the full-size image in your default image viewer."
+            picture.AccessibleDescription = "Double-click to open the full-size image. Right-click for editor and File Explorer actions."
             picture.Cursor = Cursors.Hand
         End If
     End Sub
@@ -389,6 +426,95 @@ Partial Public Class MainForm
             DarkDialog.ShowError(Me, "Could not open the image:" & Environment.NewLine & filePath & Environment.NewLine & ex.Message)
         End Try
     End Sub
+    ''' <summary>Attaches the WCIP-style image actions to both preview controls.</summary>
+    Private Sub ConfigurePreviewContextMenus()
+        Me.ConfigurePreviewContextMenu(Me.picOriginal)
+        Me.ConfigurePreviewContextMenu(Me.picGenerated)
+    End Sub
+
+    ''' <summary>Creates a dark context menu for one image preview.</summary>
+    ''' <param name="picture">The preview that owns the menu.</param>
+    Private Sub ConfigurePreviewContextMenu(picture As DarkPictureBox)
+        Dim menu As New DarkContextMenu(Me.components) With {.Font = Me.Font}
+        Dim editItem As New DarkMenuItem With {.Text = "&Open image in default editor", .Glyph = ButtonGlyph.Edit}
+        Dim revealItem As New DarkMenuItem With {.Text = "Show image in File &Explorer", .Glyph = ButtonGlyph.RevealFile}
+        AddHandler editItem.Click, Sub(sender As Object, e As EventArgs) Me.RunPreviewAction(picture, True)
+        AddHandler revealItem.Click, Sub(sender As Object, e As EventArgs) Me.RunPreviewAction(picture, False)
+        AddHandler menu.Opening, Sub(sender As Object, e As CancelEventArgs) Me.UpdatePreviewContextMenu(picture, editItem, revealItem, e)
+        menu.Items.AddRange(New ToolStripItem() {editItem, revealItem})
+        picture.ContextMenuStrip = menu
+    End Sub
+
+    ''' <summary>Enables preview actions only while the displayed image file is available.</summary>
+    ''' <param name="picture">The preview being opened.</param>
+    ''' <param name="editItem">The default-editor menu item.</param>
+    ''' <param name="revealItem">The File Explorer menu item.</param>
+    ''' <param name="e">The menu-opening event arguments.</param>
+    Private Sub UpdatePreviewContextMenu(picture As DarkPictureBox, editItem As DarkMenuItem, revealItem As DarkMenuItem, e As CancelEventArgs)
+        Dim filePath As String = TryCast(picture.Tag, String)
+        Dim available As Boolean = picture.BackgroundImage IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(filePath) AndAlso File.Exists(filePath)
+        editItem.Enabled = available
+        revealItem.Enabled = available
+        e.Cancel = Not available
+    End Sub
+
+    ''' <summary>Runs the selected shell action for the image currently displayed in a preview.</summary>
+    ''' <param name="picture">The preview whose current image is used.</param>
+    ''' <param name="openInEditor">True to use the registered editor verb or default application; otherwise, reveal the file.</param>
+    Private Sub RunPreviewAction(picture As DarkPictureBox, openInEditor As Boolean)
+        Dim filePath As String = TryCast(picture.Tag, String)
+        If picture.BackgroundImage Is Nothing OrElse String.IsNullOrWhiteSpace(filePath) Then Return
+        Try
+            If Not File.Exists(filePath) Then Throw New FileNotFoundException("The displayed image file no longer exists.", filePath)
+            If openInEditor Then
+                Me.OpenImageInDefaultEditor(filePath)
+            Else
+                Me.ShowImageInExplorer(filePath)
+            End If
+        Catch ex As Exception
+            Dim action As String = If(openInEditor, "open the image in its default editor", "show the image in File Explorer")
+            DarkDialog.ShowError(Me, "Could not " & action & ":" & Environment.NewLine & filePath & Environment.NewLine & ex.Message)
+        End Try
+    End Sub
+
+    ''' <summary>Opens an image using its registered edit verb when available, otherwise its default application.</summary>
+    ''' <param name="filePath">The existing image file to open.</param>
+    Private Sub OpenImageInDefaultEditor(filePath As String)
+        Dim startInfo As New ProcessStartInfo With {.FileName = filePath, .UseShellExecute = True}
+        If Array.Exists(startInfo.Verbs, Function(verb As String) String.Equals(verb, "edit", StringComparison.OrdinalIgnoreCase)) Then
+            startInfo.Verb = "edit"
+        End If
+        Dim startedProcess As Process = Process.Start(startInfo)
+        If startedProcess Is Nothing Then Throw New InvalidOperationException("Windows did not start an application for this image.")
+    End Sub
+
+    ''' <summary>Opens File Explorer with the specified image selected.</summary>
+    ''' <param name="filePath">The existing image file to reveal.</param>
+    Private Sub ShowImageInExplorer(filePath As String)
+        If Not File.Exists(filePath) Then Throw New FileNotFoundException("The image file no longer exists.", filePath)
+        Dim fullPath As String = Path.GetFullPath(filePath)
+        Dim result As Integer = MainForm.SelectFileInExplorer(fullPath)
+        If result < 0 Then
+            Throw New InvalidOperationException($"Could not select the image in File Explorer (0x{result:X8}): {fullPath}", Marshal.GetExceptionForHR(result))
+        End If
+    End Sub
+
+    ''' <summary>Selects a file through the Windows Shell, reusing an existing Explorer window when possible.</summary>
+    ''' <param name="fullPath">The absolute path of the image file.</param>
+    ''' <returns>The HRESULT returned by the Shell.</returns>
+    Private Shared Function SelectFileInExplorer(fullPath As String) As Integer
+        Application.OleRequired()
+        Dim itemIdList As IntPtr = IntPtr.Zero
+        Dim attributes As UInteger
+        Try
+            Dim result As Integer = NativeMethods.SHParseDisplayName(fullPath, IntPtr.Zero, itemIdList, 0UI, attributes)
+            If result < 0 Then Return result
+            Return NativeMethods.SHOpenFolderAndSelectItems(itemIdList, 0UI, IntPtr.Zero, 0UI)
+        Finally
+            Marshal.FreeCoTaskMem(itemIdList)
+        End Try
+    End Function
+
     Private Sub PreviewSizeChanged(sender As Object, e As EventArgs)
         Me.SchedulePreviewRefresh()
     End Sub
@@ -459,6 +585,8 @@ Partial Public Class MainForm
 
     ' All awaits in this form resume on the Windows Forms synchronization context.
     ' Task.Run performs background work; continuations update controls and session state.
+    ''' <summary>Runs a scan operation while managing busy state and presenting expected errors without stack traces.</summary>
+    ''' <param name="work">The asynchronous operation to run with the current cancellation token.</param>
     Private Async Function RunBusy(work As Func(Of CancellationToken, Task)) As Task
         If Me.busy OrElse Me.resetInProgress Then Return
         Me.busy = True
@@ -470,6 +598,10 @@ Partial Public Class MainForm
         Catch ex As OperationCanceledException
             Me.Log("Cancelled. Cached work has been retained.")
             If Not Me.resetInProgress Then Me.lblStatus.Text = "Review stopped. Click Scan images to resume reviewing unaccepted images."
+        Catch ex As UserFacingException
+            Me.Log(ex.Message)
+            Me.lblStatus.Text = "Error: " & ex.Message
+            If Not Me.resetInProgress Then DarkDialog.ShowError(Me, ex.Message)
         Catch ex As Exception
             Me.Log(ex.ToString())
             Me.lblStatus.Text = "Error — see activity log."
@@ -494,7 +626,28 @@ Partial Public Class MainForm
         If Me.busy OrElse Me.resetInProgress Then Return
         Await Me.RunBusy(AddressOf Me.StartScanAsync).ConfigureAwait(True)
     End Sub
+    ''' <summary>Validates the scan settings, prepares the matching index and starts reviewing unidentified images.</summary>
+    ''' <param name="token">The cancellation token for the scan and indexing work.</param>
     Private Async Function StartScanAsync(token As CancellationToken) As Task
+        Dim originals As String
+        Dim generated As String
+        Try
+            originals = ImageFiles.Root(Me.txtOriginals.Text)
+            generated = ImageFiles.Root(Me.txtGenerated.Text)
+            ImageFiles.ValidateRoots(originals, generated)
+        Catch ex As DirectoryNotFoundException
+            Throw New UserFacingException("Both selected image folders must exist. Choose two existing folders and try again.", ex)
+        Catch ex As UnauthorizedAccessException
+            Throw New UserFacingException("Windows denied access to one of the selected image folders. Check the folder permissions and try again.", ex)
+        Catch ex As ArgumentException
+            Throw New UserFacingException("Enter valid paths for both image folders before starting the scan.", ex)
+        Catch ex As NotSupportedException
+            Throw New UserFacingException("One of the selected image folder paths is not supported.", ex)
+        Catch ex As IOException
+            Throw New UserFacingException(ex.Message, ex)
+        End Try
+
+        ' Validate the selected folders before clearing the current review or disposing its session.
         Me.ClearReview()
         Me.bar.Value = 0
         Me.bar.Maximum = 1
@@ -503,16 +656,13 @@ Partial Public Class MainForm
             Me.engine.Dispose()
             Me.engine = Nothing
         End If
-        Dim originals As String = ImageFiles.Root(Me.txtOriginals.Text)
-        Dim generated As String = ImageFiles.Root(Me.txtGenerated.Text)
         Dim modelPath As String = Me.txtModel.Text
         Dim gpu As Boolean = Me.chkGpu.Checked
-        Dim device As Integer = Me.numDevice.Value
+        Dim device As Integer = CInt(Me.numDevice.Value)
         Dim originalSubfolders As Boolean = Me.chkOriginalSubfolders.Checked
         Dim generatedSubfolders As Boolean = Me.chkGeneratedSubfolders.Checked
         Me.reviewTopK = CInt(Me.numTopK.Value)
         Me.skipAlreadyNamed = Me.chkSkipAlreadyNamed.Checked
-        ImageFiles.ValidateRoots(originals, generated)
         Me.position = -1
         Me.files = Array.Empty(Of String)()
         Me.acceptedPaths.Clear()
@@ -536,9 +686,15 @@ Partial Public Class MainForm
                                    For Each warning As String In warnings
                                        Me.Log(warning)
                                    Next
-                                   If warnings.Count > 0 Then Throw New IOException("Unresolved rename journal entries. Review activity.log before continuing.")
+                                   If warnings.Count > 0 Then Throw New UserFacingException("Unresolved rename journal entries. Review activity.log before continuing.")
                                    Dim pending As New List(Of String)
-                                   For Each generatedPath As String In ImageFiles.Enumerate(generated, generatedSubfolders, token)
+                                   Dim generatedFiles As String()
+                                   Try
+                                       generatedFiles = ImageFiles.Enumerate(generated, generatedSubfolders, token)
+                                   Catch ex As UnauthorizedAccessException
+                                       Throw New UserFacingException("Windows denied access to the unidentified image folder. Check its permissions and try again.", ex)
+                                   End Try
+                                   For Each generatedPath As String In generatedFiles
                                        token.ThrowIfCancellationRequested()
                                        Try
                                            If Not renamer.AlreadyAccepted(generatedPath) Then pending.Add(generatedPath)
@@ -551,14 +707,20 @@ Partial Public Class MainForm
                                    ' With no pending unidentified images, there is nothing to infer or index.
                                    If Me.files.Length = 0 Then Return
                                    Dim model As String = Path.GetFullPath(modelPath)
-                                   If Not File.Exists(model) Then Throw New FileNotFoundException("Model missing. Run Download-ModelAndBuild.ps1 or select dinov2-small.onnx.", model)
+                                   If Not File.Exists(model) Then Throw New UserFacingException("The image recognition model was not found. Run Download-ModelAndBuild.ps1 or select dinov2-small.onnx.", New FileNotFoundException("Model file not found.", model))
                                    extractor = New DinoFeatureExtractor(model, gpu, device)
                                    Me.Log("Inference: " & extractor.Provider)
                                    If extractor.ProviderWarning <> "" Then Me.Log(extractor.ProviderWarning)
                                    newEngine = New ReviewSession(extractor, store, originals, generated)
                                    extractor = Nothing
                                    store = Nothing
-                                   newEngine.Index(originals, AddressOf Me.ReportIndexProgress, AddressOf Me.Log, originalSubfolders, token)
+                                   Try
+                                       newEngine.Index(originals, AddressOf Me.ReportIndexProgress, AddressOf Me.Log, originalSubfolders, token)
+                                   Catch ex As UnauthorizedAccessException
+                                       Throw New UserFacingException("Windows denied access to the original image folder. Check its permissions and try again.", ex)
+                                   Catch ex As InvalidOperationException When String.Equals(ex.Message, "No readable original images were indexed.", StringComparison.Ordinal)
+                                       Throw New UserFacingException("No readable original images were found in the selected original image folder.", ex)
+                                   End Try
                                Finally
                                    If extractor IsNot Nothing Then extractor.Dispose()
                                    If store IsNot Nothing Then store.Dispose()
@@ -575,6 +737,8 @@ Partial Public Class MainForm
             Me.activeOriginals = originals
             Me.activeGenerated = generated
             newEngine = Nothing
+        Catch ex As DirectoryNotFoundException
+            Throw New UserFacingException("One of the selected image folders is no longer available. Check both folders and start the scan again.", ex)
         Finally
             Me.indexProgressTimer.Stop()
             SyncLock Me.indexProgressLock

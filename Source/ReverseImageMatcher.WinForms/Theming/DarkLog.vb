@@ -50,10 +50,31 @@ Namespace Theming
             Me.first = Math.Clamp(value, 0, Me.MaxFirst())
             Me.Invalidate()
         End Sub
+        ''' <summary>Gets the index of the first currently visible retained log line.</summary>
+        Friend ReadOnly Property FirstVisibleLine As Integer
+            Get
+                Return Me.first
+            End Get
+        End Property
+
+        ''' <summary>Gets the greatest valid first-visible line index for the current log contents.</summary>
+        Friend ReadOnly Property MaximumFirstLine As Integer
+            Get
+                Return Me.MaxFirst()
+            End Get
+        End Property
+
+        ''' <summary>Gets the number of retained log lines.</summary>
+        Friend ReadOnly Property RetainedLineCount As Integer
+            Get
+                Return Me.lines.Count
+            End Get
+        End Property
+
         ''' <summary>Appends a message to the bounded activity log.</summary>
         ''' <param name="value">The message to append; embedded line breaks are split into individual log lines.</param>
-        Public Sub AppendLine(value As String)
-            Dim follow As Boolean = Me.first >= Me.MaxFirst()
+        ''' <param name="autoScroll">True to follow the newest message; otherwise, preserve the current reading position.</param>
+        Public Sub AppendLine(value As String, Optional autoScroll As Boolean = True)
             Me.lines.AddRange(value.Replace(vbCrLf, vbLf, StringComparison.Ordinal).Replace(vbCr, vbLf, StringComparison.Ordinal).Split(ChrW(10)))
             If Me.lines.Count > MaxLines Then
                 Dim removed As Integer = Me.lines.Count - MaxLines
@@ -61,8 +82,14 @@ Namespace Theming
                 Me.first = Math.Max(0, Me.first - removed)
                 Me.selected = If(Me.selected >= removed, Me.selected - removed, -1)
             End If
-            Me.SetFirst(If(follow, Me.MaxFirst(), Me.first))
+            Me.SetFirst(If(autoScroll, Me.MaxFirst(), Me.first))
         End Sub
+
+        ''' <summary>Moves the activity log to the newest retained message.</summary>
+        Friend Sub ScrollToLatest()
+            Me.SetFirst(Me.MaxFirst())
+        End Sub
+
         ''' <summary>Clears the visible activity log and its selection.</summary>
         Public Sub ClearLog()
             Me.lines.Clear()

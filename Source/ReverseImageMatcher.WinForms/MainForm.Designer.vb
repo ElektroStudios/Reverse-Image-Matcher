@@ -40,6 +40,8 @@ Partial Public Class MainForm
     Friend WithEvents lblStatus As Label
     Friend WithEvents bar As DarkProgressBar
     Friend WithEvents txtLog As DarkLog
+    Friend WithEvents chkLogAutoScroll As DarkCheckBox
+    Friend WithEvents btnClearLog As DarkButton
     Private rootLayout As DarkReviewLayout
     Private config As DarkTable
     Private images As DarkTable
@@ -49,6 +51,8 @@ Partial Public Class MainForm
     Friend btnToggleSetup As DarkButton
     Friend btnToggleLog As DarkButton
     Private logPanel As DarkTable
+    Private logHeader As DarkTable
+    Private logActions As DarkFlow
     Friend logSplitter As DarkLogSplitter
     Private preferredLogHeight As Integer = ActivityLogHeight
     Private logDragStartY As Integer
@@ -229,9 +233,19 @@ Partial Public Class MainForm
         AddHandler Me.logSplitter.KeyDown, AddressOf Me.LogSplitterKeyDown
         Me.logPanel = New DarkTable With {.Dock = DockStyle.Fill, .AutoSize = False, .ColumnCount = 1, .RowCount = 2}
         Me.logPanel.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
-        Me.logPanel.RowStyles.Add(New RowStyle(SizeType.Absolute, 22))
+        Me.logPanel.RowStyles.Add(New RowStyle(SizeType.Absolute, 30))
         Me.logPanel.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        Me.logPanel.Controls.Add(New Label With {.Text = "Activity log", .Dock = DockStyle.Fill, .ForeColor = DarkTheme.Muted, .TextAlign = ContentAlignment.MiddleLeft, .Margin = System.Windows.Forms.Padding.Empty}, 0, 0)
+        Me.logHeader = New DarkTable With {.Dock = DockStyle.Fill, .AutoSize = False, .ColumnCount = 2, .RowCount = 1, .BackColor = DarkTheme.Surface, .Margin = System.Windows.Forms.Padding.Empty}
+        Me.logHeader.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        Me.logHeader.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        Me.logHeader.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+        Me.logHeader.Controls.Add(New Label With {.Text = "Activity log", .Dock = DockStyle.Fill, .ForeColor = DarkTheme.Muted, .TextAlign = ContentAlignment.MiddleLeft, .Margin = System.Windows.Forms.Padding.Empty}, 0, 0)
+        Me.logActions = New DarkFlow With {.Dock = DockStyle.Fill, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .WrapContents = False, .BackColor = DarkTheme.Surface, .Margin = System.Windows.Forms.Padding.Empty, .TabStop = False}
+        Me.chkLogAutoScroll = New DarkCheckBox With {.Text = "Auto-scroll", .Checked = True, .Anchor = AnchorStyles.Left, .Margin = New Padding(3, 1, 8, 1), .TabIndex = 0}
+        Me.btnClearLog = New DarkButton With {.Text = "Clear log", .Glyph = ButtonGlyph.ClearLog, .Padding = New Padding(8, 2, 8, 2), .Margin = New Padding(3, 1, 3, 1), .TabIndex = 1}
+        Me.logActions.Controls.AddRange(New Control() {Me.chkLogAutoScroll, Me.btnClearLog})
+        Me.logHeader.Controls.Add(Me.logActions, 1, 0)
+        Me.logPanel.Controls.Add(Me.logHeader, 0, 0)
         Me.txtLog = New DarkLog With {.Dock = DockStyle.Fill, .Margin = System.Windows.Forms.Padding.Empty}
         Me.logPanel.Controls.Add(Me.txtLog, 0, 1)
         Me.rootLayout.Controls.Add(Me.config, 0, 0)
@@ -505,6 +519,7 @@ Partial Public Class MainForm
         label.Margin = New Padding(3, 0, 3, 0)
     End Sub
 
+    ''' <summary>Associates concise usage guidance with the form controls.</summary>
     Private Sub InitializeHelp()
         Me.helpTips = New ToolTip(Me.components) With {.OwnerDraw = True, .ShowAlways = True, .InitialDelay = 450, .ReshowDelay = 100, .AutoPopDelay = 16000}
         AddHandler Me.helpTips.Popup, Sub(sender As Object, e As PopupEventArgs)
@@ -553,6 +568,8 @@ Partial Public Class MainForm
         Me.Help(Me.btnUndo, "Undo the most recent accepted match in this running application. Restore its previous filename if it was renamed, or withdraw its confirmation if the filename was kept. Both images are shown before you confirm.")
         Me.Help(Me.bar, "Progress through the current indexing or review stage.")
         Me.Help(Me.txtLog, "Scroll with the mouse wheel or drag the scrollbar. Click a line and press Ctrl+C to copy it; Ctrl+A then Ctrl+C copies the retained log. The complete log is in activity.log.")
+        Me.Help(Me.chkLogAutoScroll, "Follow the newest activity messages automatically. Turn this off to read older messages without losing your current position.")
+        Me.Help(Me.btnClearLog, "Clear the messages currently displayed in the activity log. The saved activity.log history is not deleted.")
     End Sub
 
     Private Sub Help(control As Control, message As String)

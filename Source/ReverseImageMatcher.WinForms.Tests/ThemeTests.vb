@@ -6,6 +6,7 @@ Imports System.ComponentModel
 Imports System.Diagnostics
 Imports System.Drawing
 Imports System.IO
+Imports System.Reflection
 Imports System.Drawing.Imaging
 Imports System.Runtime.ExceptionServices
 Imports System.Threading
@@ -83,6 +84,84 @@ Public NotInheritable Class ThemeTests
                        Assert.Equal(ButtonGlyph.Accept, button.Glyph)
                    End Using
                End Sub)
+    End Sub
+
+    ''' <summary>Checks that the activity log can pause scrolling, resume at the latest line and clear its contents.</summary>
+    <Fact>
+    Public Sub ActivityLogAutoScrollCanBePausedAndResumed()
+        RunSta(Sub()
+                   Using log As New DarkLog With {.Size = New Size(640, 120)}
+                       For index As Integer = 0 To 99
+                           log.AppendLine("Activity line " & index.ToString())
+                       Next
+                       Assert.Equal(log.MaximumFirstLine, log.FirstVisibleLine)
+                       Dim pausedPosition As Integer = log.FirstVisibleLine
+                       log.AppendLine("New line while auto-scroll is disabled", False)
+                       Assert.Equal(pausedPosition, log.FirstVisibleLine)
+                       Assert.True(log.FirstVisibleLine < log.MaximumFirstLine)
+                       log.ScrollToLatest()
+                       Assert.Equal(log.MaximumFirstLine, log.FirstVisibleLine)
+                       log.ClearLog()
+                       Assert.Equal(0, log.RetainedLineCount)
+                       Assert.Equal(0, log.FirstVisibleLine)
+                       Assert.Equal(0, log.MaximumFirstLine)
+                   End Using
+               End Sub)
+    End Sub
+
+    ''' <summary>Checks that missing image folders produce a readable validation error without clearing the current preview.</summary>
+    <Fact>
+    Public Sub MissingScanFoldersProduceAReadableErrorBeforeClearingThePreview()
+        RunStaAsync(Async Function() As Task
+                        Dim dataFolder As String = Path.Combine(Path.GetTempPath(), "ReverseImageMatcher-ValidationTests-" & Guid.NewGuid().ToString("N"))
+                        Try
+                            Using form As New Global.ReverseImageMatcher.WinForms.MainForm(dataFolder)
+                                form.SetPicture(form.picOriginal, New Bitmap(2, 2), Path.Combine(dataFolder, "current-preview.png"))
+                                form.txtOriginals.Text = Path.Combine(dataFolder, "missing-originals")
+                                form.txtGenerated.Text = Path.Combine(dataFolder, "missing-unidentified")
+                                Dim startScan As MethodInfo = GetType(Global.ReverseImageMatcher.WinForms.MainForm).GetMethod("StartScanAsync", BindingFlags.Instance Or BindingFlags.NonPublic)
+                                Assert.NotNull(startScan)
+                                Dim scanTask As Task = DirectCast(startScan.Invoke(form, New Object() {CancellationToken.None}), Task)
+                                Dim failure As Exception = Await Assert.ThrowsAnyAsync(Of Exception)(Function() scanTask).ConfigureAwait(True)
+                                Assert.Equal("UserFacingException", failure.GetType().Name)
+                                Assert.Equal("Both selected image folders must exist. Choose two existing folders and try again.", failure.Message)
+                                Assert.NotNull(form.picOriginal.BackgroundImage)
+                            End Using
+                        Finally
+                            If Directory.Exists(dataFolder) Then Directory.Delete(dataFolder, True)
+                        End Try
+                    End Function)
+    End Sub
+
+    ''' <summary>Checks that both image previews expose the editor and File Explorer actions with vector icons.</summary>
+    <Fact>
+    Public Sub ImagePreviewsExposeTheExpectedContextMenuActions()
+        RunSta(Sub()
+                   Dim dataFolder As String = Path.Combine(Path.GetTempPath(), "ReverseImageMatcher-MenuTests-" & Guid.NewGuid().ToString("N"))
+                   Try
+                       Using form As New Global.ReverseImageMatcher.WinForms.MainForm(dataFolder)
+                           AssertPreviewContextMenu(form.picOriginal)
+                           AssertPreviewContextMenu(form.picGenerated)
+                       End Using
+                   Finally
+                       If Directory.Exists(dataFolder) Then Directory.Delete(dataFolder, True)
+                   End Try
+               End Sub)
+    End Sub
+
+    ''' <summary>Checks the menu item types, captions, glyphs and generated images for one preview.</summary>
+    ''' <param name="picture">The image preview whose menu is checked.</param>
+    Private Shared Sub AssertPreviewContextMenu(picture As DarkPictureBox)
+        Dim menu As DarkContextMenu = Assert.IsType(Of DarkContextMenu)(picture.ContextMenuStrip)
+        Assert.Equal(2, menu.Items.Count)
+        Dim editItem As DarkMenuItem = Assert.IsType(Of DarkMenuItem)(menu.Items(0))
+        Dim revealItem As DarkMenuItem = Assert.IsType(Of DarkMenuItem)(menu.Items(1))
+        Assert.Equal("&Open image in default editor", editItem.Text)
+        Assert.Equal(ButtonGlyph.Edit, editItem.Glyph)
+        Assert.NotNull(editItem.Image)
+        Assert.Equal("Show image in File &Explorer", revealItem.Text)
+        Assert.Equal(ButtonGlyph.RevealFile, revealItem.Glyph)
+        Assert.NotNull(revealItem.Image)
     End Sub
 
     ''' <summary>Checks that real button captions fit beside their icons at the preferred size and with additional space.</summary>
@@ -213,6 +292,12 @@ Public NotInheritable Class ThemeTests
                        Assert.Equal(form.btnOriginals.Glyph, form.btnGenerated.Glyph)
                        Assert.Equal(form.btnOriginals.Glyph, form.btnModel.Glyph)
                        AssertPreviewFillsAvailableSpace(form)
+                       Assert.True(form.chkLogAutoScroll.Checked)
+                       Assert.Equal("Clear log", form.btnClearLog.Text)
+                       form.txtLog.AppendLine("Visible log entry for clear-button regression test")
+                       Assert.True(form.txtLog.RetainedLineCount > 0)
+                       form.btnClearLog.PerformClick()
+                       Assert.Equal(0, form.txtLog.RetainedLineCount)
                        Dim initialHeight As Integer = form.picOriginal.Height
                        Dim initialLogHeight As Integer = form.txtLog.Height
                        AssertLogRowHeight(form, 144)

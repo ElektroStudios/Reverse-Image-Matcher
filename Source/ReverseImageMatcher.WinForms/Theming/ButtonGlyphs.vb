@@ -24,6 +24,12 @@ Namespace Theming
         NextImage
         Undo
         Close
+        ''' <summary>Displays a pencil for editing an image.</summary>
+        Edit
+        ''' <summary>Displays a wastebasket for clearing the visible activity log.</summary>
+        ClearLog
+        ''' <summary>Displays a folder with a selected-file marker.</summary>
+        RevealFile
     End Enum
 
     ''' <summary>Draws consistent vector icons using the button's current foreground color.</summary>
@@ -73,6 +79,18 @@ Namespace Theming
                         Case ButtonGlyph.Folder, ButtonGlyph.LogFolder
                             canvas.DrawLines(pen, FolderPoints)
                             If glyph = ButtonGlyph.LogFolder Then canvas.DrawLine(pen, 4, 9, 11, 9)
+                        Case ButtonGlyph.RevealFile
+                            canvas.DrawLines(pen, FolderPoints)
+                            canvas.DrawRectangle(pen, 5, 7, 5, 4)
+                        Case ButtonGlyph.Edit
+                            canvas.DrawPolygon(pen, {New Point(2, 14), New Point(3, 10), New Point(12, 1), New Point(15, 4), New Point(6, 13)})
+                            canvas.DrawLine(pen, 10, 3, 13, 6)
+                        Case ButtonGlyph.ClearLog
+                            canvas.DrawLine(pen, 2, 4, 14, 4)
+                            canvas.DrawLines(pen, {New Point(6, 4), New Point(6, 2), New Point(10, 2), New Point(10, 4)})
+                            canvas.DrawLines(pen, {New Point(4, 6), New Point(5, 14), New Point(11, 14), New Point(12, 6)})
+                            canvas.DrawLine(pen, 7, 7, 7, 11)
+                            canvas.DrawLine(pen, 9, 7, 9, 11)
                         Case ButtonGlyph.Search
                             canvas.DrawEllipse(pen, 2, 2, 9, 9)
                             canvas.DrawLine(pen, 10, 10, 14, 14)
@@ -115,5 +133,17 @@ Namespace Theming
                 canvas.Restore(saved)
             End Try
         End Sub
+
+        ''' <summary>Creates a bitmap of the selected vector glyph for a themed menu item.</summary>
+        ''' <param name="glyph">The glyph to render.</param>
+        ''' <returns>A 20-by-20 bitmap owned by the caller.</returns>
+        Friend Function CreateImage(glyph As ButtonGlyph) As Bitmap
+            If Not [Enum].IsDefined(Of ButtonGlyph)(glyph) Then Throw New ArgumentOutOfRangeException(NameOf(glyph))
+            Dim result As New Bitmap(20, 20, System.Drawing.Imaging.PixelFormat.Format32bppPArgb)
+            Using canvas As Graphics = Graphics.FromImage(result)
+                ButtonGlyphs.Draw(canvas, New Rectangle(2, 2, 16, 16), glyph, DarkTheme.TextColor)
+            End Using
+            Return result
+        End Function
     End Module
 End Namespace

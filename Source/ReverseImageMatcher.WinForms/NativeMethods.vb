@@ -49,6 +49,29 @@ Friend NotInheritable Class NativeMethods
                                                   ByRef value As Integer, valueSize As Integer) As Integer
     End Function
 
+    ''' <summary>Resolves a Unicode file path to an absolute Windows Shell item identifier list.</summary>
+    ''' <param name="displayName">The file system path to resolve.</param>
+    ''' <param name="bindingContext">The optional COM binding context.</param>
+    ''' <param name="itemIdList">Receives the allocated absolute item identifier list.</param>
+    ''' <param name="attributesIn">The requested Shell attribute mask.</param>
+    ''' <param name="attributesOut">Receives the requested Shell attributes.</param>
+    ''' <returns>The HRESULT returned by the Shell.</returns>
+    <DllImport("shell32.dll", ExactSpelling:=True, CharSet:=CharSet.Unicode)>
+    Friend Shared Function SHParseDisplayName(displayName As String, bindingContext As IntPtr, ByRef itemIdList As IntPtr,
+                                               attributesIn As UInteger, ByRef attributesOut As UInteger) As Integer
+    End Function
+
+    ''' <summary>Asks Windows File Explorer to select a Shell item.</summary>
+    ''' <param name="itemIdList">The absolute item identifier list of the file when itemCount is zero.</param>
+    ''' <param name="itemCount">The number of relative selection items supplied.</param>
+    ''' <param name="items">A pointer to the relative item array, or zero to use the absolute item.</param>
+    ''' <param name="flags">The Shell selection flags.</param>
+    ''' <returns>The HRESULT returned by the Shell.</returns>
+    <DllImport("shell32.dll", ExactSpelling:=True)>
+    Friend Shared Function SHOpenFolderAndSelectItems(itemIdList As IntPtr, itemCount As UInteger,
+                                                      items As IntPtr, flags As UInteger) As Integer
+    End Function
+
     ''' <summary>Invalidates and optionally redraws a window and its child windows.</summary>
     ''' <param name="windowHandle">The window handle to redraw.</param>
     ''' <param name="updateRectangle">The update rectangle, or zero to use the entire client area.</param>

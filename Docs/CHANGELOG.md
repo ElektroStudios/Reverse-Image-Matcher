@@ -2,6 +2,13 @@
 
 ## v1.0.2 *(current)* 🆕
 
+#### 🚀 New Features:
+ - Open either image preview in the default editor or show the image in File Explorer using its context menu.
+ - Pause activity log auto-scrolling to read earlier messages, jump back to the latest message, and clear the displayed log.
+
+#### 🛠️ Fixes:
+ - Show a clear explanation when either selected image folder is missing or invalid.
+
 ## v1.0.1
 
 #### 🚀 New Features:
