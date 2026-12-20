@@ -8,6 +8,7 @@ Imports System.Drawing
 Imports System.IO
 Imports System.Runtime.InteropServices
 Imports System.Text
+Imports System.Text.Json
 Imports System.Threading
 Imports System.Threading.Tasks
 Imports System.Windows.Forms
@@ -123,14 +124,49 @@ Partial Public Class MainForm
         Me.ConfigurePreviewContextMenus()
         AddHandler Me.chkLogAutoScroll.CheckedChanged, AddressOf Me.LogAutoScrollChanged
         AddHandler Me.btnClearLog.Click, AddressOf Me.ClearActivityLog
-        Me.txtOriginals.Text = "C:\Windows\Web\Wallpaper\Windows\Fantasy (Girls)"
-        Me.txtGenerated.Text = "C:\Users\Administrador\Downloads\Wallpapers\walls"
         Me.txtModel.Text = Path.Combine(AppContext.BaseDirectory, "models", "dinov2-small.onnx")
+        Me.LoadPathSettings()
         Me.txtOriginals.AllowDrop = True
         Me.txtGenerated.AllowDrop = True
         Me.txtModel.AllowDrop = True
         Me.UpdateControls()
         Me.ActiveControl = Me.txtOriginals
+    End Sub
+
+    ''' <summary>Stores the selected paths independently of the matching database.</summary>
+    Private NotInheritable Class PathSettings
+        Public Sub New()
+        End Sub
+        Public Property Originals As String
+        Public Property Unidentified As String
+        Public Property Model As String
+    End Class
+
+    Private Sub LoadPathSettings()
+        Dim settingsPath As String = Path.Combine(Me.dataFolder, "settings.json")
+        Try
+            If Not File.Exists(settingsPath) Then Return
+            Dim settings As PathSettings = JsonSerializer.Deserialize(Of PathSettings)(File.ReadAllText(settingsPath))
+            If settings Is Nothing Then Return
+            If settings.Originals IsNot Nothing Then Me.txtOriginals.Text = settings.Originals
+            If settings.Unidentified IsNot Nothing Then Me.txtGenerated.Text = settings.Unidentified
+            If settings.Model IsNot Nothing Then Me.txtModel.Text = settings.Model
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is JsonException
+            Me.Log("Could not load saved paths: " & ex.Message)
+        End Try
+    End Sub
+
+    Private Sub SavePathSettings()
+        Dim settingsPath As String = Path.Combine(Me.dataFolder, "settings.json")
+        Dim temporaryPath As String = settingsPath & ".tmp"
+        Try
+            Dim settings As New PathSettings With {.Originals = Me.txtOriginals.Text, .Unidentified = Me.txtGenerated.Text, .Model = Me.txtModel.Text}
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(settings, New JsonSerializerOptions With {.WriteIndented = True}))
+            File.Move(temporaryPath, settingsPath, True)
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+            Me.Log("Could not save selected paths: " & ex.Message)
+            DarkDialog.ShowError(Me, "Could not save selected paths: " & ex.Message)
+        End Try
     End Sub
 
     Protected Overrides Sub OnHandleCreated(e As EventArgs)
@@ -1075,5 +1111,6 @@ Partial Public Class MainForm
             Me.engine = Nothing
         End If
         MyBase.OnFormClosing(e)
+        If Not e.Cancel Then Me.SavePathSettings()
     End Sub
 End Class

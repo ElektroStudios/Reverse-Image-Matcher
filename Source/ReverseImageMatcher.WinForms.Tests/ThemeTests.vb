@@ -25,6 +25,30 @@ Public NotInheritable Class ThemeTests
     Public Sub New()
     End Sub
 
+    ''' <summary>Checks that selected paths survive closing and reopening the application.</summary>
+    <Fact>
+    Public Sub SelectedPathsSurviveRestart()
+        RunSta(Sub()
+                   Dim root As String = Path.Combine(Path.GetTempPath(), "ReverseImageMatcher-Settings-" & Guid.NewGuid().ToString("N"))
+                   Try
+                       Using form As New Global.ReverseImageMatcher.WinForms.MainForm(root)
+                           form.Show()
+                           form.txtOriginals.Text = Path.Combine(root, "originals")
+                           form.txtGenerated.Text = Path.Combine(root, "unidentified")
+                           form.txtModel.Text = Path.Combine(root, "custom.onnx")
+                           form.Close()
+                       End Using
+                       Using form As New Global.ReverseImageMatcher.WinForms.MainForm(root)
+                           Assert.Equal(Path.Combine(root, "originals"), form.txtOriginals.Text)
+                           Assert.Equal(Path.Combine(root, "unidentified"), form.txtGenerated.Text)
+                           Assert.Equal(Path.Combine(root, "custom.onnx"), form.txtModel.Text)
+                       End Using
+                   Finally
+                       If Directory.Exists(root) Then Directory.Delete(root, True)
+                   End Try
+               End Sub)
+    End Sub
+
     ''' <summary>Checks descending RGB arithmetic and the reverse direction, including channel boundaries.</summary>
     <Fact>
     Public Sub BlendSupportsBothChannelDirections()

@@ -8,6 +8,7 @@
 
 #### 🛠️ Fixes:
  - Show a clear explanation when either selected image folder is missing or invalid.
+ - Remember the selected image folders and model path between application restarts.
 
 ## v1.0.1
 
