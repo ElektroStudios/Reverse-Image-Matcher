@@ -3,7 +3,6 @@ Option Explicit On
 Option Infer Off
 
 Imports System.Diagnostics
-Imports System.Runtime.InteropServices
 Imports System.Windows.Forms
 
 Namespace Theming
@@ -32,15 +31,11 @@ Namespace Theming
             End Get
         End Property
 
-        <DllImport("user32.dll", ExactSpelling:=True)>
-        Private Shared Function RedrawWindow(hwnd As IntPtr, updateRect As IntPtr, updateRegion As IntPtr, flags As UInteger) As Integer
-        End Function
-
         ''' <summary>Repaints all child windows after a completed layout change.</summary>
         Public Sub RepaintChildren()
             If Not Me.IsHandleCreated OrElse Not Me.Visible OrElse Me.IsDisposed OrElse Me.Disposing Then Return
             Dim flags As UInteger = RdwInvalidate Or RdwErase Or RdwAllChildren Or RdwUpdateNow
-            If RedrawWindow(Me.Handle, IntPtr.Zero, IntPtr.Zero, flags) = 0 Then
+            If NativeMethods.RedrawWindow(Me.Handle, IntPtr.Zero, IntPtr.Zero, flags) = 0 Then
                 Trace.TraceWarning("Could not repaint the review layout through RedrawWindow.")
                 Me.Invalidate(True)
                 Me.Update()

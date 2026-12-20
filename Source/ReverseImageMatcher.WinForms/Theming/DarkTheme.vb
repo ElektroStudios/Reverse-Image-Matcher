@@ -74,20 +74,15 @@ Namespace Theming
             End Using
         End Sub
 
-        ' DWMWA_USE_IMMERSIVE_DARK_MODE = 20; older Windows 10 builds used 19.
-        <DllImport("dwmapi.dll", ExactSpelling:=True, PreserveSig:=True)>
-        Private Function DwmSetWindowAttribute(hwnd As IntPtr, attribute As Integer, ByRef value As Integer, valueSize As Integer) As Integer
-        End Function
-
         ''' <summary>Requests a dark non-client title bar and traces failures from DWM.</summary>
         ''' <param name="handle">The native window handle to pass to DWM.</param>
         Public Sub ApplyTitleBar(handle As IntPtr)
             If Not OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763) Then Return
             Dim enabled As Integer = 1 ' Win32 BOOL is four bytes, not a VB Boolean.
             Try
-                Dim result As Integer = DwmSetWindowAttribute(handle, 20, enabled, Marshal.SizeOf(Of Integer)())
+                Dim result As Integer = NativeMethods.DwmSetWindowAttribute(handle, 20, enabled, Marshal.SizeOf(Of Integer)())
                 If result <> 0 Then
-                    Dim legacyResult As Integer = DwmSetWindowAttribute(handle, 19, enabled, Marshal.SizeOf(Of Integer)())
+                    Dim legacyResult As Integer = NativeMethods.DwmSetWindowAttribute(handle, 19, enabled, Marshal.SizeOf(Of Integer)())
                     If legacyResult <> 0 Then
                         System.Diagnostics.Trace.TraceWarning($"Dark title bar unavailable. DWM attribute 20: 0x{result:X8}; attribute 19: 0x{legacyResult:X8}.")
                     End If

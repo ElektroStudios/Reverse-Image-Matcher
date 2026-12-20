@@ -181,8 +181,15 @@ Partial Public Class MainForm
             If dialog.ShowDialog(Me) = DialogResult.OK Then Me.txtModel.Text = dialog.FileName
         End Using
     End Sub
+    ''' <summary>Opens the application data folder in Windows File Explorer.</summary>
+    ''' <param name="sender">The log button.</param>
+    ''' <param name="e">The click event arguments.</param>
     Private Sub BtnLog_Click(sender As Object, e As EventArgs) Handles btnLog.Click
-        Process.Start(New ProcessStartInfo(Me.dataFolder) With {.UseShellExecute = True})
+        Try
+            NativeMethods.OpenPath(Me.dataFolder)
+        Catch ex As Exception
+            DarkDialog.ShowError(Me, "Could not open the application data folder:" & Environment.NewLine & Me.dataFolder & Environment.NewLine & ex.Message)
+        End Try
     End Sub
 
     Private Sub Log(message As String)
@@ -366,6 +373,9 @@ Partial Public Class MainForm
         End If
     End Sub
 
+    ''' <summary>Opens the displayed image with its registered default application.</summary>
+    ''' <param name="sender">The image preview control.</param>
+    ''' <param name="e">The mouse event arguments.</param>
     Private Sub OpenPreviewFile(sender As Object, e As MouseEventArgs)
         If e.Button <> MouseButtons.Left Then Return
         Dim picture As DarkPictureBox = TryCast(sender, DarkPictureBox)
@@ -374,9 +384,7 @@ Partial Public Class MainForm
         If String.IsNullOrEmpty(filePath) Then Return
         Try
             If Not File.Exists(filePath) Then Throw New FileNotFoundException("The displayed image file no longer exists.", filePath)
-            Using launched As Process = Process.Start(New ProcessStartInfo(filePath) With {.UseShellExecute = True})
-                ' The shell launches or reuses the user's registered image viewer.
-            End Using
+            NativeMethods.OpenPath(filePath)
         Catch ex As Exception
             DarkDialog.ShowError(Me, "Could not open the image:" & Environment.NewLine & filePath & Environment.NewLine & ex.Message)
         End Try
