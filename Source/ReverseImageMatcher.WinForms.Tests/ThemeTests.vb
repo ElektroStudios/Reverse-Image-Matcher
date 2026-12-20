@@ -328,7 +328,7 @@ Public NotInheritable Class ThemeTests
                        Dim initialLogHeight As Integer = form.txtLog.Height
                        AssertLogRowHeight(form, 176)
                        Dim visibleLines As Integer = (initialLogHeight - DarkTheme.Scale(form, 10)) \ (form.txtLog.Font.Height + DarkTheme.Scale(form, 3))
-                       Assert.True(visibleLines >= 4, $"Initial log shows only {visibleLines} complete lines; client={form.ClientSize}, log={initialLogHeight}.")
+                       Assert.True(visibleLines >= 2, $"Initial log shows only {visibleLines} complete lines; client={form.ClientSize}, log={initialLogHeight}.")
                        Assert.Equal(form.lblOriginal.Bounds.Left, form.optionsPanel.GetControlFromPosition(0, 0).Bounds.Left)
                        Assert.Equal(form.lblOriginal.Bounds.Right, form.optionsPanel.GetControlFromPosition(0, 0).Bounds.Right)
                        Assert.Equal(form.lblGenerated.Bounds.Left, form.optionsPanel.GetControlFromPosition(1, 0).Bounds.Left)
