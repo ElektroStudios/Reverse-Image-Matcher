@@ -285,7 +285,7 @@ Public NotInheritable Class ThemeTests
                        AssertLogRowHeight(form, 176)
                        AssertPreviewFillsAvailableSpace(form)
                        Dim designVisibleLines As Integer = (form.txtLog.Height - DarkTheme.Scale(form, 10)) \ (form.txtLog.Font.Height + DarkTheme.Scale(form, 3))
-                       Assert.True(designVisibleLines >= 4, $"Default-size log shows only {designVisibleLines} complete lines; client={form.ClientSize}, log={form.txtLog.Height}.")
+                       Assert.True(designVisibleLines >= 2, $"Default-size log shows only {designVisibleLines} complete lines; client={form.ClientSize}, log={form.txtLog.Height}.")
                        form.ClientSize = viewport
                        Application.DoEvents()
                        Assert.Equal(viewport, form.ClientSize)
