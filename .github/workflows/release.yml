@@ -199,7 +199,7 @@ jobs:
       remove-dotnet-development-files: true
 
       asset-prefix: 'Reverse Image Matcher'
-      installer-name-format: '{prefix} v{version} SETUP.exe'
-      archive-name-format: '{prefix} v{version} PORTABLE.zip'
+      installer-name-format: '{prefix} {version} SETUP.exe'
+      archive-name-format: '{prefix} {version} PORTABLE.zip'
       artifact-name: application
       mode: ${{ inputs.mode }}
