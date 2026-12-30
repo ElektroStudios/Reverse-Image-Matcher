@@ -1,0 +1,205 @@
+# Build and test the Windows application and prepare its Inno Setup distribution.
+# Releases are never published automatically; draft mode requires manual publication.
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      # build-only generates both packages without creating a tag or release.
+      # draft creates a draft release for manual review and publication.
+      mode:
+        description: Publication mode
+        type: choice
+        required: true
+        default: build-only
+        options:
+          - build-only
+          - draft
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          submodules: recursive
+
+      - name: Resolve .NET SDK requirements from projects
+        id: frameworks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $projects = @(
+              'Source/ReverseImageMatcher.WinForms/ReverseImageMatcher.WinForms.vbproj',
+              'Source/ReverseImageMatcher.Core/ReverseImageMatcher.Core.vbproj',
+              'Source/ReverseImageMatcher.Tests/ReverseImageMatcher.Tests.vbproj',
+              'Source/ReverseImageMatcher.WinForms.Tests/ReverseImageMatcher.WinForms.Tests.vbproj'
+          )
+          $versions = @()
+          foreach ($project in $projects) {
+              $properties = (& dotnet msbuild $project -nologo -p:Configuration=Release -getProperty:TargetFramework,TargetFrameworks | Out-String)
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Cannot evaluate project frameworks: $project"
+              }
+              $values = ($properties | ConvertFrom-Json).Properties
+              $frameworks = @($values.TargetFramework, ($values.TargetFrameworks -split ';')) | ForEach-Object { $_ } | Where-Object { $_ }
+              if (-not $frameworks) {
+                  throw "No target framework found in $project"
+              }
+              foreach ($framework in $frameworks) {
+                  # Use the project-selected framework; install its SDK and runtime side by side.
+                  if ($framework -match '^net(\d+)\.(\d+)(?:-|$)') {
+                      $versions += "$($Matches[1]).$($Matches[2]).x"
+                  }
+              }
+          }
+          $versions = @($versions | Sort-Object -Unique)
+          'versions<<SDK_VERSIONS' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $versions | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          'SDK_VERSIONS' | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Install project runtime SDKs
+        if: steps.frameworks.outputs.versions != ''
+        uses: actions/setup-dotnet@2016bd2012dba4e32de620c46fe006a3ac9f0602 # v5.0.1
+        with:
+          dotnet-version: ${{ steps.frameworks.outputs.versions }}
+
+      - name: Download and verify the test model
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./Source/Download-ModelAndBuild.ps1 -SkipBuild -NoPause
+
+      - name: Restore and build solution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $solution = 'Source/ReverseImageMatcher.slnx'
+          & dotnet restore $solution
+          if ($LASTEXITCODE -ne 0) {
+              throw "Restore failed: $LASTEXITCODE"
+          }
+          & dotnet build $solution -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) {
+              throw "Build failed: $LASTEXITCODE"
+          }
+
+      - name: Run existing unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:REVERSE_IMAGE_MATCHER_TEST_MODEL = (Resolve-Path -LiteralPath 'Source/models/dinov2-small.onnx').Path
+          $results = Join-Path $env:RUNNER_TEMP 'test-results'
+          New-Item -ItemType Directory -Path $results | Out-Null
+          $projects = @(
+              'Source/ReverseImageMatcher.Tests/ReverseImageMatcher.Tests.vbproj',
+              'Source/ReverseImageMatcher.WinForms.Tests/ReverseImageMatcher.WinForms.Tests.vbproj'
+          )
+          foreach ($project in $projects) {
+              $name = [IO.Path]::GetFileNameWithoutExtension($project)
+              $reportPath = Join-Path $results "$name.trx"
+
+              # Use the existing test project and its normal runner; no live application sessions.
+              & dotnet test $project -c Release --no-build --results-directory $results --logger "trx;LogFileName=$name.trx" --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Unit tests failed in ${name}: $LASTEXITCODE"
+              }
+
+              [xml]$report = Get-Content -LiteralPath $reportPath -Raw
+              $counters = $report.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+              if ($null -eq $counters -or [int]$counters.GetAttribute('executed') -le 0 -or [int]$counters.GetAttribute('failed') -ne 0) {
+                  throw "No tests executed or test failures detected in $name."
+              }
+              Write-Host "$($name): $($counters.GetAttribute('passed')) passed, $($counters.GetAttribute('total')) total, $($counters.GetAttribute('notExecuted')) not executed."
+          }
+
+      - name: Publish framework-dependent Windows x64 application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'Source/ReverseImageMatcher.WinForms/ReverseImageMatcher.WinForms.vbproj'
+          $target = Join-Path $env:RUNNER_TEMP 'application'
+
+          # Match AppVeyor's deployment, allowing the project to select its framework.
+          # The publish target also executes the project's existing native/resource cleanup.
+          & dotnet publish $project -c Release -r win-x64 --self-contained false -o $target
+          if ($LASTEXITCODE -ne 0) {
+              throw "Publish failed: $LASTEXITCODE"
+          }
+
+          Copy-Item -LiteralPath 'LICENSE' -Destination $target
+
+          # AppVeyor downloads the model for tests, not for redistribution.
+          $modelFolder = Join-Path $target 'models'
+          if (Test-Path -LiteralPath $modelFolder) {
+              Remove-Item -LiteralPath $modelFolder -Recurse -Force
+          }
+          Copy-Item -LiteralPath 'Source/Download-ModelAndBuild.ps1' -Destination $target
+
+          # Respect both ONNX import-library exclusion targets even if a future
+          # package changes where the linker-only file is copied.
+          Get-ChildItem -LiteralPath $target -Recurse -File -Force -Filter 'onnxruntime.lib' |
+              ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+
+          $required = @(
+              'ReverseImageMatcher.exe',
+              'ReverseImageMatcher.dll',
+              'ReverseImageMatcher.deps.json',
+              'ReverseImageMatcher.runtimeconfig.json',
+              'ReverseImageMatcher.Core.dll',
+              'DirectML.dll',
+              'onnxruntime.dll',
+              'Download-ModelAndBuild.ps1',
+              'LICENSE'
+          )
+          foreach ($name in $required) {
+              if (-not (Test-Path -LiteralPath (Join-Path $target $name) -PathType Leaf)) {
+                  throw "Missing published application file: $name"
+              }
+          }
+
+          if (@(Get-ChildItem -LiteralPath $target -Recurse -File -Force -Filter '*.onnx').Count -ne 0) {
+              throw 'The distribution unexpectedly contains model weights.'
+          }
+          Write-Host 'Staged the application, native inference libraries, model downloader and license.'
+
+      - name: Upload application binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: application
+          path: ${{ runner.temp }}/application/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  release:
+    needs: build
+    permissions:
+      contents: write
+    uses: ElektroStudios/Reusable-Workflows/.github/workflows/inno-setup-release.yml@main
+    with:
+      installer-archive: '# Inno Setup source-code.zip'
+      changelog-path: 'Docs/CHANGELOG.md'
+      # Read the file version from the managed application assembly.
+      executable: 'ReverseImageMatcher.dll'
+
+      # All application files are staged from current build outputs and tracked resources.
+      replace-app-payload: false
+
+      # Preserve native libraries and runtime configuration, not development files.
+      remove-dotnet-development-files: true
+
+      asset-prefix: 'Reverse Image Matcher'
+      installer-name-format: '{prefix} v{version} SETUP.exe'
+      archive-name-format: '{prefix} v{version} PORTABLE.zip'
+      artifact-name: application
+      mode: ${{ inputs.mode }}
