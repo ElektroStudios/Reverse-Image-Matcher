@@ -16,11 +16,11 @@
 
 ## v1.1 *(current)* 🆕
 #### 🚀 New Features:
-    • Description
+ - Description
 #### 🛠️ Fixes:
-    • Description
+ - Description
 #### 🌟 Improvements:
-    • Description
+ - Description
 
 ## v1.0 🔄
 Initial Release.
